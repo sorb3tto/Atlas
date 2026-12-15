@@ -4,6 +4,75 @@
 //
 
 import SwiftUI
+import UIKit
+
+enum AtlasTheme {
+    static let accent = Color(uiColor: .systemBlue)
+
+    static let pageBackground = Color(uiColor: .systemGroupedBackground)
+    static let cardFill = Color(uiColor: .secondarySystemGroupedBackground)
+}
+
+struct AtlasBackground: View {
+    var body: some View {
+        AtlasTheme.pageBackground
+            .ignoresSafeArea()
+    }
+}
+
+extension View {
+    func atlasCard() -> some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        return background(AtlasTheme.cardFill, in: shape)
+    }
+}
+
+struct StudentMonogram: View {
+    let name: String
+    @ScaledMetric(relativeTo: .headline) private var diameter = 52.0
+
+    var body: some View {
+        Text(name.nameInitials)
+            .font(.headline)
+            .foregroundStyle(.tint)
+            .frame(width: diameter, height: diameter)
+            .background(AtlasTheme.accent.opacity(0.12), in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
+struct IconBadge: View {
+    let systemName: String
+    var color: Color = AtlasTheme.accent
+    var size: CGFloat = 34
+
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.system(size: size * 0.42, weight: .semibold))
+            .foregroundStyle(color)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+struct MetadataLabel: View {
+    let text: String
+    var systemImage: String? = nil
+    var color: Color = AtlasTheme.accent
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.caption)
+            }
+            Text(text)
+                .lineLimit(1)
+        }
+        .font(.caption)
+        .foregroundStyle(color)
+    }
+}
 
 extension String {
     var nameInitials: String {
@@ -34,51 +103,18 @@ extension View {
     }
 }
 
-/// Lightweight press feedback for cards and other large tap targets.
-/// Mirrors the subtle scale/opacity response users expect from built-in controls.
 struct PressableCardStyle: ButtonStyle {
-    var scale: CGFloat = 0.97
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var scale: CGFloat = 0.985
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? scale : 1)
-            .opacity(configuration.isPressed ? 0.92 : 1)
-            .animation(.snappy(duration: 0.16), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? scale : 1)
+            .opacity(configuration.isPressed ? 0.94 : 1)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.16), value: configuration.isPressed)
     }
 }
 
 extension ButtonStyle where Self == PressableCardStyle {
     static var pressableCard: PressableCardStyle { PressableCardStyle() }
-}
-
-/// A compact, selectable summary of an important number.
-struct SummaryMetric: View {
-    let title: String
-    let value: String
-    let color: Color
-
-    var body: some View {
-        VStack(spacing: 4) {
-            Text(value)
-                .font(.system(size: 22, weight: .bold, design: .rounded))
-                .foregroundStyle(color)
-                .contentTransition(.numericText())
-                .monospacedDigit()
-            Text(title)
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title): \(value)")
-    }
-}
-
-/// Vertical separator sized for `SummaryMetric` rows.
-struct SummaryDivider: View {
-    var body: some View {
-        Rectangle()
-            .fill(Color.secondary.opacity(0.18))
-            .frame(width: 1, height: 32)
-    }
 }

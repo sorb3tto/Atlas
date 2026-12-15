@@ -20,12 +20,9 @@ private func countedGrades(_ grades: [Voto]) -> [Voto] {
     grades.filter { $0.faMenoMedia != "S" }
 }
 
-func calculateAverage(_ grades: [Voto]) -> Double {
-    VoteStats(votes: grades).average
-}
-
 struct VoteStats {
     let votes: [Voto]
+    var publishedAverage: Double? = nil
 
     private var countedVotes: [Voto] {
         countedGrades(votes)
@@ -36,6 +33,7 @@ struct VoteStats {
     }
 
     var average: Double {
+        if let publishedAverage, publishedAverage > 0 { return publishedAverage }
         guard !countedVotes.isEmpty else { return 0 }
         return countedVotes.reduce(into: 0) { $0 += $1.valore } / Double(countedVotes.count)
     }
@@ -90,6 +88,14 @@ struct VotiView: View {
         return defaultPeriodo
     }
 
+    private var published: MediaPeriodo? {
+        guard let data = client.dashboard else { return nil }
+        if let code = selectedPeriodo?.codPeriodo, code != "*" {
+            return data.mediaPerPeriodo?[code]
+        }
+        return MediaPeriodo(mediaGenerale: data.mediaGenerale, listaMaterie: data.mediaMaterie, mediaMese: data.mediaPerMese ?? [:])
+    }
+
     private var periodiFiltrati: [Voto] {
         guard let periodo = selectedPeriodo, periodo.codPeriodo != "*" else { return voti }
         guard let start = AtlasDate.parseSchoolDate(periodo.datInizio ?? periodo.dataInizio),
@@ -128,55 +134,59 @@ struct VotiView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if voti.isEmpty {
-                    emptyState
-                } else {
-                    VStack(spacing: 0) {
-                        if !periodi.isEmpty {
-                            periodPicker
-                        }
+            ZStack {
+                AtlasBackground()
 
-                        SubjectsListView(
-                            voti: periodiFiltrati,
-                            searchText: searchText
-                        ) {
-                            await reload()
+                Group {
+                    if voti.isEmpty {
+                        emptyState
+                    } else {
+                        VStack(spacing: 0) {
+                            if !periodi.isEmpty {
+                                periodPicker
+                            }
+
+                            SubjectsListView(
+                                voti: periodiFiltrati,
+                                published: published,
+                                searchText: searchText
+                            ) {
+                                await reload()
+                            }
                         }
+                        .searchable(
+                            text: $searchText,
+                            placement: .navigationBarDrawer(displayMode: .automatic),
+                            prompt: "Cerca una materia"
+                        )
+                        .sensoryFeedback(.selection, trigger: selectedPeriodoID)
                     }
-                    .searchable(
-                        text: $searchText,
-                        placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: "Cerca una materia"
-                    )
-                    .sensoryFeedback(.selection, trigger: selectedPeriodoID)
                 }
             }
             .navigationTitle("Voti")
+            .onAppear {
+                if selectedPeriodoID == nil {
+                    selectedPeriodoID = defaultPeriodo?.pkPeriodo
+                }
+            }
             .errorAlert($errorMessage, title: "Aggiornamento non riuscito")
         }
     }
 
     private var periodPicker: some View {
-        Picker(
-            "Periodo",
-            selection: Binding(
-                get: { selectedPeriodo?.pkPeriodo ?? "" },
-                set: { selectedPeriodoID = $0 }
-            )
-        ) {
+        Picker("Periodo", selection: $selectedPeriodoID) {
             ForEach(periodi, id: \.pkPeriodo) { periodo in
                 Text(periodoDisplayName(periodo))
-                    .tag(periodo.pkPeriodo)
+                    .tag(Optional(periodo.pkPeriodo))
             }
         }
         .pickerStyle(.segmented)
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 8)
+        .accessibilityLabel("Periodo dei voti")
         .onChange(of: periodi.map(\.pkPeriodo)) { _, ids in
             if let selectedPeriodoID, !ids.contains(selectedPeriodoID) {
-                self.selectedPeriodoID = nil
+                self.selectedPeriodoID = defaultPeriodo?.pkPeriodo
             }
         }
         .animation(.snappy, value: selectedPeriodoID)
@@ -193,7 +203,7 @@ struct VotiView: View {
                     Task { await reload() }
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.teal)
+                .tint(AtlasTheme.accent)
             }
             .frame(maxWidth: .infinity)
             .padding(.top, 80)
@@ -212,11 +222,12 @@ struct VotiView: View {
 
 struct SubjectsListView: View {
     let voti: [Voto]
+    let published: MediaPeriodo?
     let searchText: String
     var onRefresh: (() async -> Void)? = nil
 
     private var stats: VoteStats {
-        VoteStats(votes: voti)
+        VoteStats(votes: voti, publishedAverage: published?.mediaGenerale)
     }
 
     private var subjects: [(String, [Voto])] {
@@ -233,30 +244,33 @@ struct SubjectsListView: View {
     var body: some View {
         Group {
             if filteredSubjects.isEmpty {
-                ContentUnavailableView.search(text: searchText)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if searchText.isEmpty {
+                    ContentUnavailableView("Nessun voto in questo periodo", systemImage: "chart.bar")
+                } else {
+                    ContentUnavailableView.search(text: searchText)
+                }
             } else {
                 List {
                     if searchText.isEmpty && stats.count > 0 {
-                        Section {
-                            GradeSummaryCard(stats: stats)
-                                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                                .listRowBackground(Color.clear)
-                        } header: {
-                            Text("Riepilogo periodo")
+                        Section(stats.count == 1 ? "Riepilogo · 1 voto" : "Riepilogo · \(stats.count) voti") {
+                            VStack(spacing: 4) {
+                                GradeSummaryCard(stats: stats)
+                                MonthlyTrend(values: published?.mediaMese ?? [:])
+                            }
                         }
                     }
 
                     Section {
                         ForEach(filteredSubjects, id: \.0) { materia, grades in
+                            let summary = grades.first.flatMap { published?.listaMaterie[$0.pkMateria] }
                             NavigationLink {
-                                SubjectDetailView(subject: materia, votes: grades)
+                                SubjectDetailView(subject: materia, votes: grades, summary: summary)
                             } label: {
-                                SubjectRow(materia: materia, grades: grades)
+                                SubjectRow(materia: materia, grades: grades, summary: summary)
                             }
                         }
                     } header: {
-                        Text(searchText.isEmpty ? "Materie" : "Risultati")
+                        Text(searchText.isEmpty ? "Materie" : "Risultati") + Text(" (\(filteredSubjects.count))")
                     }
                 }
                 .listStyle(.insetGrouped)
@@ -269,88 +283,89 @@ struct SubjectsListView: View {
 struct SubjectRow: View {
     let materia: String
     let grades: [Voto]
+    let summary: MediaMateria?
 
     private var average: Double {
-        calculateAverage(grades)
+        VoteStats(votes: grades, publishedAverage: summary?.mediaMateria).average
+    }
+
+    private var color: Color {
+        averageColor(average)
+    }
+
+    private var teacher: String {
+        grades.first(where: {
+            !$0.docente.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        })?.docente ?? ""
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(averageColor(average).opacity(0.15))
-                    .frame(width: 48, height: 48)
-
-                Text(String(format: "%.1f", average))
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
-                    .foregroundStyle(averageColor(average))
-            }
-
-            VStack(alignment: .leading, spacing: 7) {
+        HStack {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(materia)
-                    .font(.subheadline.bold())
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-
-                HStack(spacing: 8) {
-                    ProgressView(value: min(max(average, 0), 10), total: 10)
-                        .tint(averageColor(average))
-                    Text(grades.count == 1 ? "1 voto" : "\(grades.count) voti")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                        .fixedSize()
-                }
+                    .font(.body.weight(.medium))
+                Text([teacher, grades.count == 1 ? "1 voto" : "\(grades.count) voti"]
+                    .filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
+            Spacer()
+            Text(average.formatted(.number.precision(.fractionLength(2))))
+                .font(.headline.monospacedDigit())
+                .foregroundStyle(color)
+                .accessibilityLabel("Media \(average.formatted(.number.precision(.fractionLength(2))))")
         }
+        .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(materia), media \(String(format: "%.1f", average)), \(grades.count) voti")
     }
 }
 
 struct GradeSummaryCard: View {
     let stats: VoteStats
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Media generale")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(String(format: "%.1f", stats.average))
-                        .font(.system(size: 40, weight: .bold, design: .rounded))
-                        .foregroundStyle(averageColor(stats.average))
-                        .contentTransition(.numericText())
-                        .monospacedDigit()
-                }
-
-                Spacer(minLength: 12)
-
-                Text(stats.count == 1 ? "1 voto" : "\(stats.count) voti")
-                    .font(.caption.weight(.medium))
+        let layout = typeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 20))
+        layout {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Media")
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+                Text(stats.average.formatted(.number.precision(.fractionLength(2))))
+                    .font(.largeTitle.bold())
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
             }
-
-            HStack(spacing: 0) {
-                SummaryMetric(title: "Massimo", value: String(format: "%.1f", stats.maxVote), color: .green)
-                SummaryDivider()
-                SummaryMetric(title: "Minimo", value: String(format: "%.1f", stats.minVote), color: .red)
+            .accessibilityElement(children: .combine)
+            if typeSize < .xxLarge { Spacer(minLength: 0) }
+            VStack(spacing: 6) {
+                bound("Massimo", stats.maxVote, "arrow.up.right")
+                bound("Minimo", stats.minVote, "arrow.down.right")
             }
+            .fixedSize(horizontal: typeSize < .xxLarge, vertical: false)
         }
-        .padding(16)
-        .applyLiquidGlassBackground(cornerRadius: 22)
-        .accessibilityElement(children: .combine)
-        .animation(.snappy, value: stats.average)
+        .padding(.vertical, 6)
+    }
+
+    private func bound(_ title: String, _ value: Double, _ icon: String) -> some View {
+        LabeledContent {
+            Text(value.formatted(.number.precision(.fractionLength(1))))
+                .monospacedDigit()
+                .fontWeight(.semibold)
+        } label: {
+            Label(title, systemImage: icon)
+                .foregroundStyle(.secondary)
+        }
+        .font(.subheadline)
     }
 }
 
 struct SubjectDetailView: View {
     let subject: String
     let votes: [Voto]
+    let summary: MediaMateria?
     @State private var selectedVote: Voto? = nil
 
     private var sortedVotes: [Voto] {
@@ -362,97 +377,26 @@ struct SubjectDetailView: View {
         }
     }
 
-    private var chronologicalVotes: [Voto] {
-        Array(sortedVotes.reversed())
-    }
-
-    private var stats: VoteStats {
-        VoteStats(votes: sortedVotes)
-    }
-
-    private var minChartVoto: Double {
-        max(stats.minVote - 0.15, 0)
-    }
-
-    private var maxChartVoto: Double {
-        min(stats.maxVote + 0.15, 10)
-    }
-
-    private var chartDomain: ClosedRange<Double> {
-        let minimum = minChartVoto
-        let maximum = maxChartVoto
-
-        guard minimum < maximum else {
-            return max(0, minimum - 0.5)...min(10, maximum + 0.5)
-        }
-
-        return minimum...maximum
-    }
-
     var body: some View {
         List {
-            Section {
-                if sortedVotes.isEmpty {
-                    Text("Nessun voto disponibile")
-                        .foregroundStyle(.secondary)
-                } else {
-                    Chart {
-                        ForEach(chronologicalVotes, id: \.pk) { voto in
-                            let date = AtlasDate.parseSchoolDate(voto.datGiorno) ?? Date()
-
-                            LineMark(
-                                x: .value("Data", date),
-                                y: .value("Voto", voto.valore)
-                            )
-                            .lineStyle(StrokeStyle(lineWidth: 3))
-                            .foregroundStyle(.teal.opacity(0.5))
-                            .interpolationMethod(.monotone)
-
-                            PointMark(
-                                x: .value("Data", date),
-                                y: .value("Voto", voto.valore)
-                            )
-                            .symbolSize(38)
-                            .foregroundStyle(averageColor(voto.valore))
-                        }
-
-                        RuleMark(y: .value("Media", stats.average))
-                            .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
-                            .foregroundStyle(averageColor(stats.average).opacity(0.8))
-                            .annotation(position: .trailing, alignment: .center) {
-                                Text(String(format: "%.1f", stats.average))
-                                    .font(.caption2.bold())
-                                    .foregroundStyle(averageColor(stats.average))
-                            }
+            Section("Andamento") {
+                GradeTrend(votes: sortedVotes, stats: VoteStats(votes: votes, publishedAverage: summary?.mediaMateria))
+                if let summary {
+                    if summary.mediaScritta > 0 {
+                        LabeledContent("Scritto", value: summary.mediaScritta.formatted(.number.precision(.fractionLength(2))))
                     }
-                    .frame(height: 250)
-                    .chartYScale(domain: chartDomain)
-                    .padding(.vertical)
-                    .accessibilityLabel("Andamento dei voti")
+                    if summary.mediaOrale > 0 {
+                        LabeledContent("Orale", value: summary.mediaOrale.formatted(.number.precision(.fractionLength(2))))
+                    }
                 }
-            } header: {
-                Text("Andamento")
             }
-
-            Section {
-                SummaryRow(title: "Media", value: String(format: "%.1f", stats.average), icon: "chart.line.uptrend.xyaxis", color: averageColor(stats.average))
-                SummaryRow(title: "Massimo", value: String(format: "%.1f", stats.maxVote), icon: "arrow.up", color: .green)
-                SummaryRow(title: "Minimo", value: String(format: "%.1f", stats.minVote), icon: "arrow.down", color: .red)
-            } header: {
-                Text("Statistiche")
-            }
-
-            Section {
+            Section("Voti (\(votes.count))") {
                 ForEach(sortedVotes) { voto in
-                    Button {
-                        selectedVote = voto
-                    } label: {
-                        VotoRow(voto: voto, hideSubject: true)
+                    Button { selectedVote = voto } label: {
+                        VotoRow(voto: voto)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressableCard)
                 }
-            } header: {
-                Text("Voti")
             }
         }
         .listStyle(.insetGrouped)
@@ -465,26 +409,87 @@ struct SubjectDetailView: View {
                 .presentationDragIndicator(.visible)
         }
     }
+
 }
 
-struct SummaryRow: View {
-    let title: String
-    let value: String
-    let icon: String
-    let color: Color
+private struct GradeTrend: View {
+    private struct Sample: Identifiable {
+        let vote: Voto
+        let date: Date
+        var id: String { vote.pk }
+    }
+
+    let stats: VoteStats
+    private let samples: [Sample]
+    @State private var selectedDate: Date?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(votes: [Voto], stats: VoteStats) {
+        self.stats = stats
+        samples = votes.reversed().compactMap { vote in
+            guard let date = AtlasDate.parseSchoolDate(vote.datGiorno) else { return nil }
+            return Sample(vote: vote, date: date)
+        }
+    }
+
+    private var highlighted: Sample? {
+        guard let selectedDate else { return nil }
+        return samples.min {
+            abs($0.date.timeIntervalSince(selectedDate)) < abs($1.date.timeIntervalSince(selectedDate))
+        }
+    }
 
     var body: some View {
-        HStack {
-            Label(title, systemImage: icon)
-                .foregroundStyle(.primary)
-            Spacer()
-            Text(value)
-                .font(.headline)
-                .foregroundStyle(color)
-                .monospacedDigit()
-                .contentTransition(.numericText())
+        let selection = highlighted
+        VStack(alignment: .leading, spacing: 12) {
+            if stats.count > 0 {
+                GradeSummaryCard(stats: stats)
+            }
+            if !samples.isEmpty {
+                Chart {
+                    if stats.count > 0 {
+                        RuleMark(y: .value("Media", stats.average))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(samples) { sample in
+                        LineMark(x: .value("Data", sample.date), y: .value("Voto", sample.vote.valore))
+                            .foregroundStyle(AtlasTheme.accent)
+                            .lineStyle(StrokeStyle(lineWidth: 2.5, lineJoin: .round))
+                        PointMark(x: .value("Data", sample.date), y: .value("Voto", sample.vote.valore))
+                            .symbolSize(selection?.date == sample.date ? 90 : 36)
+                            .foregroundStyle(AtlasTheme.accent)
+                    }
+                    if let selection {
+                        RuleMark(x: .value("Data", selection.date))
+                            .foregroundStyle(AtlasTheme.accent.opacity(0.5))
+                            .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                                VStack(spacing: 2) {
+                                    Text(AtlasDate.shortDate(from: selection.vote.datGiorno))
+                                        .font(.caption)
+                                    Text(samples.filter { $0.date == selection.date }.map { $0.vote.codCodice }.joined(separator: " · "))
+                                        .font(.headline)
+                                }
+                                .padding(8)
+                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                    }
+                }
+                .chartXSelection(value: $selectedDate)
+                .chartXScale(range: .plotDimension(padding: 12))
+                .chartYScale(range: .plotDimension(startPadding: 8, endPadding: 60))
+                .chartXAxis {
+                    AxisMarks(values: .automatic(desiredCount: 3)) {
+                        AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+                    }
+                }
+                .frame(height: 220)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: selection?.date)
+                .sensoryFeedback(.selection, trigger: selection?.date) { _, date in date != nil }
+                .accessibilityLabel("Andamento dei voti")
+            }
         }
-        .accessibilityElement(children: .combine)
+        .padding(.vertical, 8)
     }
 }
 
@@ -492,49 +497,61 @@ struct VoteDetailView: View {
     let voto: Voto
     @Environment(\.dismiss) private var dismiss
 
+    private var gradeColor: Color { averageColor(voto.valore) }
+
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(voto.desMateria)
-                                    .font(.headline)
-                                Text(voto.docente)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
+            ZStack {
+                AtlasBackground()
 
-                            Spacer()
-
-                            Text(voto.codCodice)
-                                .font(.system(size: 18, weight: .bold, design: .rounded))
-                                .foregroundStyle(averageColor(voto.valore))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .background(averageColor(voto.valore).opacity(0.15), in: Capsule())
-                                .accessibilityLabel("Voto \(voto.codCodice)")
-                        }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        heroCard
 
                         if !voto.descrizioneProva.isEmpty {
-                            Text(voto.descrizioneProva)
-                                .font(.body)
-                                .foregroundStyle(.primary)
-                                .multilineTextAlignment(.leading)
+                            textCard(title: "Prova", icon: "doc.text.fill", text: voto.descrizioneProva)
                         }
-
-                        VoteInfoRow(title: "Data", value: AtlasDate.shortDate(from: voto.datGiorno))
 
                         if !voto.desCommento.isEmpty {
-                            VoteInfoRow(title: "Commento", value: voto.desCommento)
+                            textCard(title: "Commento", icon: "text.bubble.fill", text: voto.desCommento)
                         }
+
+                        VStack(alignment: .leading, spacing: 14) {
+                            VoteInfoRow(
+                                title: "Data",
+                                value: AtlasDate.shortDate(from: voto.datGiorno),
+                                icon: "calendar"
+                            )
+                            Divider()
+                            VoteInfoRow(
+                                title: "Docente",
+                                value: voto.docente,
+                                icon: "person.fill"
+                            )
+                            if voto.faMenoMedia == "S" {
+                                Divider()
+                                HStack(alignment: .top, spacing: 10) {
+                                    IconBadge(systemName: "info.circle.fill", color: .orange, size: 28)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Non conta nella media")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.orange)
+                                        Text("Questo voto è escluso dal calcolo della media.")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .atlasCard()
                     }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 18)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 20)
+                .scrollIndicators(.hidden)
             }
-            .scrollIndicators(.hidden)
             .navigationTitle("Dettaglio voto")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -544,69 +561,108 @@ struct VoteDetailView: View {
             }
         }
     }
+
+    private var heroCard: some View {
+        VStack(spacing: 6) {
+            Text(voto.codCodice)
+                .font(.largeTitle.bold())
+                .foregroundStyle(gradeColor)
+                .accessibilityLabel("Voto \(voto.codCodice)")
+            Text(voto.desMateria)
+                .font(.title3.weight(.semibold))
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+    }
+
+    private func textCard(title: String, icon: String, text: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 7) {
+                Image(systemName: icon)
+                    .font(.subheadline)
+                    .foregroundStyle(AtlasTheme.accent)
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(.primary)
+                .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .atlasCard()
+    }
 }
 
 struct VoteInfoRow: View {
     let title: String
     let value: String
+    var icon: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        HStack(alignment: .top, spacing: 10) {
+            if let icon {
+                IconBadge(systemName: icon, color: AtlasTheme.accent, size: 28)
+            }
 
-            Text(value)
-                .font(.subheadline)
-                .foregroundStyle(.primary)
-                .multilineTextAlignment(.leading)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Text(value)
+                    .font(.subheadline)
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 0)
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
 struct VotoRow: View {
     let voto: Voto
-    var hideSubject: Bool = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(gradeColor.opacity(0.15))
-                    .frame(width: 44, height: 44)
-                Text(voto.codCodice)
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
-                    .foregroundStyle(gradeColor)
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                if !hideSubject {
-                    Text(voto.desMateria)
-                        .font(.caption.bold())
-                        .lineLimit(1)
-                }
-                Text(voto.docente)
-                    .font(.caption)
-
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 14))
+        layout {
+            Text(voto.codCodice)
+                .font(.title3.bold())
+                .foregroundStyle(averageColor(voto.valore))
+                .frame(minWidth: 38)
+            VStack(alignment: .leading, spacing: 3) {
                 if !voto.descrizioneProva.isEmpty {
                     Text(voto.descrizioneProva)
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
+                        .font(.body.weight(.medium))
+                        .lineLimit(2)
+                }
+                Text(voto.docente)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                if voto.faMenoMedia == "S" {
+                    Text("Escluso dalla media")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
-
-            Spacer()
-
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             Text(AtlasDate.shortDate(from: voto.datGiorno))
-                .font(.caption2)
+                .font(.footnote)
                 .foregroundStyle(.secondary)
-                .monospacedDigit()
         }
+        .padding(.vertical, 6)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(voto.desMateria), \(voto.codCodice), \(AtlasDate.shortDate(from: voto.datGiorno))")
     }
-
-    private var gradeColor: Color { averageColor(voto.valore) }
 }

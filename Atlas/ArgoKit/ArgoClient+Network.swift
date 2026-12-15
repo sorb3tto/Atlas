@@ -205,8 +205,7 @@ extension ArgoClient {
                     
                     if canRefresh {
                         try await refreshToken(force: true)
-                        if loginData != nil {
-                            loginData = nil
+                        if loginData == nil {
                             try await fetchLoginData()
                         }
                         return try await apiRequestRaw(
@@ -227,6 +226,9 @@ extension ArgoClient {
             
             return (data, response)
         } catch let error as ArgoError {
+            if error.isAuthenticationFailure {
+                resetSession()
+            }
             throw error
         } catch {
             throw ArgoError.network(error)
@@ -255,7 +257,8 @@ extension ArgoClient {
     func fetchDashboard() async throws {
         guard let prof = profile else { return }
         
-        let since = dashboard.map { argoFormatDate($0.dataAggiornamento) } ?? "\(prof.anno.dataInizio) 00:00:00.000"
+        let cached = dashboard?.sharedDocuments == nil ? nil : dashboard
+        let since = cached.map { argoFormatDate($0.dataAggiornamento) } ?? "\(prof.anno.dataInizio) 00:00:00.000"
         
         let body: [String: String] = [
             "dataultimoaggiornamento": since,
@@ -268,16 +271,18 @@ extension ArgoClient {
             throw ArgoError.apiError(decoded.msg ?? "Errore dashboard")
         }
         
-        let previous = raw.rimuoviDatiLocali ?? false ? nil : dashboard
+        let previous = raw.rimuoviDatiLocali ?? false ? nil : cached
         
         dashboard = DashboardDati(
+            mediaPerMese: raw.mediaPerMese ?? previous?.mediaPerMese,
+            sharedDocuments: handleOperation(raw.fileCondivisi?.listaFile ?? [], old: previous?.sharedDocuments),
             fuoriClasse: handleOperation(raw.fuoriClasse ?? [], old: previous?.fuoriClasse),
             msg: raw.msg ?? "",
-            opzioni: raw.opzioni ?? [],
-            mediaGenerale: raw.mediaGenerale ?? 0,
-            listaMaterie: raw.listaMaterie ?? [],
+            opzioni: raw.opzioni ?? previous?.opzioni ?? [],
+            mediaGenerale: raw.mediaGenerale ?? previous?.mediaGenerale ?? 0,
+            listaMaterie: raw.listaMaterie ?? previous?.listaMaterie ?? [],
             rimuoviDatiLocali: raw.rimuoviDatiLocali ?? false,
-            listaPeriodi: raw.listaPeriodi,
+            listaPeriodi: raw.listaPeriodi ?? previous?.listaPeriodi,
             promemoria: handleOperation(raw.promemoria ?? [], old: previous?.promemoria),
             bacheca: handleOperation(raw.bacheca ?? [], old: previous?.bacheca),
             voti: handleOperation(raw.voti ?? [], old: previous?.voti),
@@ -289,13 +294,13 @@ extension ArgoClient {
                 old: previous?.prenotazioniAlunni,
                 pk: { $0.prenotazione.pk }
             ),
-            listaDocentiClasse: raw.listaDocentiClasse ?? [],
-            mediaMaterie: raw.mediaMaterie ?? [:],
-            mediaPerPeriodo: raw.mediaPerPeriodo,
+            listaDocentiClasse: raw.listaDocentiClasse ?? previous?.listaDocentiClasse ?? [],
+            mediaMaterie: raw.mediaMaterie ?? previous?.mediaMaterie ?? [:],
+            mediaPerPeriodo: raw.mediaPerPeriodo ?? previous?.mediaPerPeriodo,
             ricaricaDati: raw.ricaricaDati ?? false,
             profiloDisabilitato: raw.profiloDisabilitato ?? false,
             classiExtra: raw.classiExtra ?? false,
-            pk: raw.pk ?? "",
+            pk: raw.pk ?? previous?.pk ?? "",
             dataAggiornamento: serverDate
         )
     }

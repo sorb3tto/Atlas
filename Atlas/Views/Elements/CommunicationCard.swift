@@ -8,6 +8,7 @@
 import SwiftUI
 
 struct CommunicationCard: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let title: String
     let subtitle: String
     let message: String
@@ -15,64 +16,47 @@ struct CommunicationCard: View {
     let unread: Bool
     let accentColor: Color
     var attachmentCount: Int = 0
-    var showsChevron: Bool = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .fill(accentColor)
-                .frame(width: 4)
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .top, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(title)
-                            .font(.subheadline.bold())
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+        let header = typeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        VStack(alignment: .leading, spacing: 6) {
+            header {
+                HStack(spacing: 7) {
+                    if unread {
+                        Circle()
+                            .fill(accentColor)
+                            .frame(width: 8, height: 8)
+                            .accessibilityLabel("Non letta")
                     }
-                    Spacer(minLength: 0)
-                    VStack(alignment: .trailing, spacing: 6) {
-                        Text(dateText)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                        HStack(spacing: 6) {
-                            if attachmentCount > 0 {
-                                Label("\(attachmentCount)", systemImage: "paperclip")
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                                    .labelStyle(.titleAndIcon)
-                                    .accessibilityLabel("\(attachmentCount) allegati")
-                            }
-                            if unread {
-                                Circle()
-                                    .fill(accentColor)
-                                    .frame(width: 7, height: 7)
-                                    .accessibilityLabel("Non letta")
-                            }
-                            if showsChevron {
-                                Image(systemName: "chevron.right")
-                                    .font(.caption2.weight(.bold))
-                                    .foregroundStyle(.tertiary)
-                            }
-                        }
-                    }
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
                 }
-                Text(message)
+                if typeSize < .xxLarge { Spacer(minLength: 0) }
+                Text(dateText)
+                    .font(.footnote)
+                    .layoutPriority(1)
+            }
+            if !subtitle.isEmpty && subtitle != title {
+                Text(subtitle)
                     .font(.subheadline)
                     .foregroundStyle(.primary)
-                    .lineLimit(4)
-                    .multilineTextAlignment(.leading)
+            }
+            Text(message)
+                .font(.subheadline)
+                .lineLimit(3)
+            if attachmentCount > 0 {
+                Label(attachmentCount == 1 ? "1 allegato" : "\(attachmentCount) allegati", systemImage: "paperclip")
+                    .font(.caption)
             }
         }
-        .padding(14)
-        .applyLiquidGlassBackground(cornerRadius: 18)
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.leading)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityHint(unread ? "Comunicazione non letta" : "")
     }
 }

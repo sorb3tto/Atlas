@@ -7,7 +7,6 @@
 
 import SwiftUI
 
-/// The five top-level destinations of the app.
 enum AppTab: Int, Hashable, CaseIterable, Identifiable {
     case home
     case voti
@@ -27,8 +26,6 @@ enum AppTab: Int, Hashable, CaseIterable, Identifiable {
         }
     }
 
-    /// Unselected tab symbols. The system automatically uses the filled
-    /// variant while a tab is selected.
     var symbol: String {
         switch self {
         case .home: return "house"
@@ -49,6 +46,12 @@ struct ContentView: View {
             get: { AppTab(rawValue: selectedTabRaw) ?? .home },
             set: { selectedTabRaw = $0.rawValue }
         )
+    }
+
+    private var unreadCount: Int {
+        guard let data = client.dashboard else { return 0 }
+        return data.bacheca.filter { !$0.isPresaVisione && !client.openedNotices.contains("bacheca-\($0.pk)") }.count
+            + data.bachecaAlunno.filter { !$0.isPresaVisione && !client.openedNotices.contains("bacheca-alunno-\($0.pk)") }.count
     }
 
     var body: some View {
@@ -75,6 +78,7 @@ struct ContentView: View {
                 .tabItem {
                     Label(AppTab.bacheca.title, systemImage: AppTab.bacheca.symbol)
                 }
+                .badge(unreadCount)
                 .tag(AppTab.bacheca)
 
             ProfileView()
@@ -83,6 +87,8 @@ struct ContentView: View {
                 }
                 .tag(AppTab.profilo)
         }
-        .tint(.teal)
+        .atlasTabBehavior()
+        .tint(AtlasTheme.accent)
+        .sensoryFeedback(.selection, trigger: selectedTabRaw)
     }
 }

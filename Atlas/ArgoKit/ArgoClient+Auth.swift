@@ -13,46 +13,104 @@ extension ArgoClient {
         
         guard force || token.expireDate <= Date().addingTimeInterval(60) else { return }
         
-        let now = Date()
-        let scopeList = "[" + token.scope.split(separator: " ").joined(separator: ", ") + "]"
-        
-        let bodyDict: [String: String?] = [
-            "r-token": token.refresh_token,
-            "client-id": argoClientId,
-            "scopes": scopeList,
-            "old-bearer": token.access_token,
-            "primo-accesso": "false",
-            "ripeti-login": "false",
-            "exp-bearer": argoFormatDate(token.expireDate),
-            "ts-app": argoFormatDate(now),
-            "proc": "initState_global_random_12345",
-            "username": loginData?.username,
-        ]
-        
-        let (data, response) = try await apiRequestRaw(
-            "auth/refresh-token",
-            jsonBody: bodyDict.compactMapValues { $0 },
-            validateStatus: false
-        )
-        var expireDate = parseHTTPDate((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "date")) ?? now
-        
-        if let error = try? argoJSONDecoder.decode(TokenError.self, from: data) {
-            self.token = nil
-            throw ArgoError.tokenError("\(error.error): \(error.error_description)")
+        if let refreshTask {
+            try await refreshTask.value
+            return
         }
         
-        let partial = try argoJSONDecoder.decode(TokenPartial.self, from: data)
+        let task = Task { @MainActor in
+            defer { self.refreshTask = nil }
+            try await self.performTokenRefresh()
+        }
+        refreshTask = task
+        try await task.value
+    }
+    
+    private func performTokenRefresh() async throws {
+        guard let token else { throw ArgoError.notLoggedIn }
+        let refreshToken = token.refresh_token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !refreshToken.isEmpty else { throw ArgoError.sessionExpired }
+        
+        guard let tokenURL = URL(string: "\(argoAuthURL)/oauth2/token") else {
+            throw ArgoError.invalidLoginURL
+        }
+        
+        var request = URLRequest(url: tokenURL)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "content-type")
+        applyAppHeaders(&request)
+        request.httpBody = formEncode([
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refreshToken),
+            ("client_id", argoClientId),
+        ])
+        
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            throw ArgoError.network(error)
+        }
+        
+        let http = response as? HTTPURLResponse
+        let statusCode = http?.statusCode ?? 0
+        let now = Date()
+        var expireDate = parseHTTPDate(http?.value(forHTTPHeaderField: "date")) ?? now
+        let tokenError = try? argoJSONDecoder.decode(TokenError.self, from: data)
+        
+        if !(200..<300).contains(statusCode) {
+            if let tokenError {
+                if statusCode == 400 || statusCode == 401 || statusCode == 403 {
+                    throw ArgoError.tokenError(argoTokenErrorMessage(tokenError))
+                }
+                throw ArgoError.invalidResponse(argoTokenErrorMessage(tokenError))
+            }
+            if statusCode == 400 || statusCode == 401 || statusCode == 403 {
+                throw ArgoError.tokenError("Rinnovo della sessione rifiutato (HTTP \(statusCode)).")
+            }
+            throw ArgoError.httpError(statusCode: statusCode)
+        }
+        
+        if let tokenError {
+            throw ArgoError.tokenError(argoTokenErrorMessage(tokenError))
+        }
+        
+        let partial: TokenPartial
+        do {
+            partial = try argoJSONDecoder.decode(TokenPartial.self, from: data)
+        } catch {
+            throw ArgoError.invalidResponse("Risposta di rinnovo token non valida.")
+        }
+        
         expireDate.addTimeInterval(TimeInterval(partial.expires_in))
+        
+        let nextRefreshToken: String
+        if let returned = partial.refresh_token?.trimmingCharacters(in: .whitespacesAndNewlines), !returned.isEmpty {
+            nextRefreshToken = returned
+        } else {
+            nextRefreshToken = token.refresh_token
+        }
+        
+        let nextScope: String
+        if let returned = partial.scope, !returned.isEmpty {
+            nextScope = returned
+        } else {
+            nextScope = token.scope
+        }
         
         self.token = Token(
             access_token: partial.access_token,
             expires_in: partial.expires_in,
             id_token: partial.id_token ?? token.id_token,
-            refresh_token: partial.refresh_token ?? token.refresh_token,
-            scope: partial.scope ?? token.scope,
+            refresh_token: nextRefreshToken,
+            scope: nextScope,
             token_type: partial.token_type ?? token.token_type,
             expireDate: expireDate
         )
+        
+        self.loginData = nil
     }
     
     func beginWebLogin() throws -> URL {
@@ -134,7 +192,7 @@ extension ArgoClient {
         var expireDate = parseHTTPDate((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "date")) ?? now
         
         if let error = try? argoJSONDecoder.decode(TokenError.self, from: data) {
-            throw ArgoError.tokenError("\(error.error): \(error.error_description)")
+            throw ArgoError.tokenError(argoTokenErrorMessage(error))
         }
         
         let partial = try argoJSONDecoder.decode(TokenPartial.self, from: data)

@@ -13,6 +13,7 @@ extension ArgoClient {
         let loginData: LoginData?
         let profile: Profilo?
         let dashboard: DashboardDati?
+        let openedNotices: Set<String>?
         
         var hasContent: Bool {
             token != nil || loginData != nil || profile != nil || dashboard != nil
@@ -80,6 +81,7 @@ extension ArgoClient {
             loginData = snapshot.loginData
             profile = snapshot.profile
             dashboard = snapshot.dashboard
+            openedNotices = snapshot.openedNotices ?? []
             isReady = snapshot.token != nil && snapshot.loginData != nil
             isRestoringState = false
             
@@ -127,7 +129,8 @@ extension ArgoClient {
             token: token,
             loginData: loginData,
             profile: profile,
-            dashboard: dashboard
+            dashboard: dashboard,
+            openedNotices: openedNotices
         )
     }
     

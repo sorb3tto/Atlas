@@ -8,6 +8,7 @@
 import SwiftUI
 
 struct ProfileView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject var client: ArgoClient
     @State private var dettagli: DettagliProfilo?
     @State private var isLoading = false
@@ -20,65 +21,48 @@ struct ProfileView: View {
             List {
                 if let profile = client.profile {
                     Section {
-                        ProfileHeaderRow(profile: profile)
-                    }
-
-                    Section("Scuola") {
-                        LabeledRow(label: "Istituto", value: profile.scheda.scuola.descrizione, icon: "building.columns.fill")
-                        LabeledRow(label: "Classe", value: "\(profile.scheda.classe.desDenominazione)\(profile.scheda.classe.desSezione)", icon: "person.3.fill")
-                        LabeledRow(label: "Corso", value: profile.scheda.corso.descrizione, icon: "book.fill")
-                        LabeledRow(label: "Sede", value: profile.scheda.sede.descrizione, icon: "mappin.and.ellipse")
-                        LabeledRow(label: "Anno", value: profile.anno.anno, icon: "calendar")
-                    }
-                }
-
-                Section {
-                    if let d = dettagli {
-                        LabeledRow(label: "Email genitore", value: d.genitore?.desEMail ?? "—", icon: "envelope.fill")
-                        LabeledRow(label: "Email alunno", value: d.alunno.desEmail ?? "—", icon: "envelope")
-                        LabeledRow(label: "Telefono", value: d.alunno.desTelefono.isEmpty ? "—" : d.alunno.desTelefono, icon: "phone.fill")
-                        LabeledRow(label: "Nascita", value: d.alunno.datNascita.prefix(10).description, icon: "birthday.cake.fill")
-                        LabeledRow(label: "Codice fiscale", value: d.alunno.desCf, icon: "person.text.rectangle")
-                        LabeledRow(label: "Residenza", value: residenceText(for: d.alunno), icon: "house.fill")
-                        LabeledRow(label: "Cittadinanza", value: d.alunno.cittadinanza, icon: "globe.europe.africa.fill")
-                    } else if isLoading {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                            Text("Caricamento dettagli…")
-                                .foregroundStyle(.secondary)
+                        let layout = typeSize.isAccessibilitySize
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                            : AnyLayout(HStackLayout(spacing: 14))
+                        layout {
+                            StudentMonogram(name: profile.alunno.nominativo)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(profile.alunno.nominativo)
+                                    .font(.headline)
+                                Text(profile.genitore.nominativo)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                if !profile.genitore.desEMail.isEmpty {
+                                    Text(profile.genitore.desEMail)
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
                         }
-                    } else {
-                        Button {
-                            Task { await loadDetails() }
+                        .padding(.vertical, 6)
+                    }
+                    schoolSection(profile)
+                }
+                if let data = client.dashboard {
+                    Section {
+                        NavigationLink {
+                            ClassDirectory(data: data)
                         } label: {
-                            Label("Carica dati dettagliati", systemImage: "arrow.down.circle")
-                                .foregroundStyle(.teal)
+                            Label("La mia classe", systemImage: "person.3.fill")
                         }
-                        .accessibilityHint("Scarica i dati personali dal profilo Argo")
                     }
-                } header: {
-                    Text("Dettagli")
                 }
-
+                detailsSection
                 Section {
-                    Button(role: .destructive) {
+                    Button("Esci dall'account", role: .destructive) {
                         logoutFeedback += 1
                         showLogoutAlert = true
-                    } label: {
-                        HStack {
-                            Label("Esci dall'account", systemImage: "rectangle.portrait.and.arrow.right")
-                            Spacer()
-                        }
                     }
                 } footer: {
-                    Text("Atlas non è affiliato con Argo Software Srl.")
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.top, 8)
+                    Text("Atlas non è affiliato con Argo Software S.r.l.")
                 }
             }
             .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(Color(.systemGroupedBackground))
             .refreshable { await reload() }
             .navigationTitle("Profilo")
             .task {
@@ -102,6 +86,36 @@ struct ProfileView: View {
                 Text("Dovrai effettuare di nuovo il login.")
             }
             .errorAlert($errorMessage)
+        }
+    }
+
+    private func schoolSection(_ profile: Profilo) -> some View {
+        Section("Scuola") {
+            LabeledContent("Istituto", value: profile.scheda.scuola.descrizione)
+            LabeledContent("Classe", value: "\(profile.scheda.classe.desDenominazione)\(profile.scheda.classe.desSezione)")
+            LabeledContent("Corso", value: profile.scheda.corso.descrizione)
+            LabeledContent("Sede", value: profile.scheda.sede.descrizione)
+            LabeledContent("Anno", value: profile.anno.anno)
+        }
+    }
+
+    private var detailsSection: some View {
+        Section("Dettagli") {
+            if let d = dettagli {
+                LabeledContent("Email genitore", value: d.genitore?.desEMail ?? "—")
+                LabeledContent("Email alunno", value: d.alunno.desEmail ?? "—")
+                LabeledContent("Telefono", value: d.alunno.desTelefono.isEmpty ? "—" : d.alunno.desTelefono)
+                LabeledContent("Nascita", value: d.alunno.datNascita.isEmpty ? "—" : String(d.alunno.datNascita.prefix(10)))
+                LabeledContent("Codice fiscale", value: d.alunno.desCf.isEmpty ? "—" : d.alunno.desCf)
+                LabeledContent("Residenza", value: residenceText(for: d.alunno))
+                LabeledContent("Cittadinanza", value: d.alunno.cittadinanza.isEmpty ? "—" : d.alunno.cittadinanza)
+            } else if isLoading {
+                ProgressView("Caricamento dettagli…")
+            } else {
+                Button("Carica dati dettagliati") {
+                    Task { await loadDetails() }
+                }
+            }
         }
     }
 
@@ -134,65 +148,5 @@ struct ProfileView: View {
                 errorMessage = error.localizedDescription
             }
         }
-    }
-}
-
-struct ProfileHeaderRow: View {
-    let profile: Profilo
-
-    var body: some View {
-        HStack(spacing: 16) {
-            ZStack {
-                Circle()
-                    .fill(LinearGradient(colors: [Color(.systemTeal), Color(.systemCyan)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: 60, height: 60)
-                Text(profile.alunno.nominativo.nameInitials)
-                    .font(.title3.bold())
-                    .foregroundStyle(.white)
-            }
-            .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(profile.alunno.nominativo)
-                    .font(.headline)
-                Text(profile.genitore.nominativo)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Text(profile.genitore.desEMail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-        }
-        .padding(.vertical, 8)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-struct LabeledRow: View {
-    let label: String
-    let value: String
-    var icon: String? = nil
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            if let icon {
-                Image(systemName: icon)
-                    .font(.caption)
-                    .foregroundStyle(.teal)
-                    .frame(width: 20)
-            }
-
-            Text(label)
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 16)
-            Text(value)
-                .multilineTextAlignment(.trailing)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .font(.subheadline)
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
     }
 }

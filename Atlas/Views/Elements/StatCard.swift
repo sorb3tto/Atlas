@@ -1,52 +1,40 @@
-//
-//  StatCard.swift
-//  Atlas
-//
-//  Created by Francesco on 13/05/26.
-//
-
 import SwiftUI
 
 struct StatCard: View {
     let title: String
     let value: String
     let icon: String
-    let color: Color
-    var showsChevron: Bool = false
+    let tint: Color
+    let stacked: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: icon)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(color)
-                    .frame(width: 30, height: 30)
-                    .background(color.opacity(0.14), in: Circle())
-                Spacer(minLength: 0)
-                if showsChevron {
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.tertiary)
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(value)
-                    .font(.title2.bold())
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+        let layout = stacked
+            ? AnyLayout(HStackLayout(spacing: 12))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+        layout {
+            Image(systemName: icon)
+                .font(.title3.weight(.medium))
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            if stacked {
                 Text(title)
-                    .font(.caption)
+                Spacer(minLength: 4)
+            }
+            Text(value)
+                .font(stacked ? .headline : .title.bold())
+                .monospacedDigit()
+                .contentTransition(.numericText())
+            if !stacked {
+                Text(title)
+                    .font(.footnote.weight(.medium))
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .applyLiquidGlassBackground(cornerRadius: 20)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title): \(value)")
-        .animation(.snappy, value: value)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
     }
 }

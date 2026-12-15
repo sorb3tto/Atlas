@@ -26,6 +26,7 @@ struct AtlasApp: App {
 }
 
 struct RootView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject var client: ArgoClient
 
     var body: some View {
@@ -44,6 +45,12 @@ struct RootView: View {
                     ).combined(with: .opacity))
             }
         }
-        .animation(.easeInOut(duration: 0.35), value: client.isReady)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: client.isReady)
+        .transaction { transaction in
+            if reduceMotion {
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
+        }
     }
 }

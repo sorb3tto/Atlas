@@ -51,7 +51,6 @@ public enum ArgoError: LocalizedError {
         }
     }
     
-    /// Errors that mean the stored session can no longer be used and should be discarded.
     public var isAuthenticationFailure: Bool {
         switch self {
         case .notLoggedIn, .tokenError, .sessionExpired, .invalidLoginCode, .invalidWebLogin:
@@ -175,7 +174,15 @@ struct TokenPartial: Decodable {
 
 struct TokenError: Decodable {
     let error: String
-    let error_description: String
+    let error_description: String?
+}
+
+func argoTokenErrorMessage(_ error: TokenError) -> String {
+    if let description = error.error_description?.trimmingCharacters(in: .whitespacesAndNewlines),
+       !description.isEmpty {
+        return "\(error.error): \(description)"
+    }
+    return error.error
 }
 
 func handleOperation<T: PKIdentifiable>(_ incoming: [APIOperation<T>], old: [T]?) -> [T] {

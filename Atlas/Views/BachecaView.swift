@@ -16,15 +16,16 @@ struct BachecaView: View {
         let subtitle: String
         let message: String
         let rawDate: String
+        let sortDate: Date
         let isUnread: Bool
         let accentColor: Color
         let attachments: [Allegato]
+        let schoolNotice: BachecaItem?
 
         var dateText: String { AtlasDate.shortDate(from: rawDate) }
-        var sortDate: Date { AtlasDate.parseSchoolDate(rawDate) ?? .distantPast }
     }
 
-    private var items: [CommunicationDisplayItem] {
+    private func makeItems() -> [CommunicationDisplayItem] {
         let schoolItems = (client.dashboard?.bacheca ?? []).map { item in
             CommunicationDisplayItem(
                 id: "bacheca-\(item.pk)",
@@ -32,9 +33,11 @@ struct BachecaView: View {
                 subtitle: item.categoria.isEmpty ? "Bacheca scuola" : item.categoria,
                 message: item.messaggio,
                 rawDate: item.data,
-                isUnread: !item.isPresaVisione,
-                accentColor: .teal,
-                attachments: item.listaAllegati
+                sortDate: AtlasDate.parseSchoolDate(item.data) ?? .distantPast,
+                isUnread: !item.isPresaVisione && !client.openedNotices.contains("bacheca-\(item.pk)"),
+                accentColor: AtlasTheme.accent,
+                attachments: item.listaAllegati,
+                schoolNotice: item
             )
         }
         let studentItems = (client.dashboard?.bachecaAlunno ?? []).map { item in
@@ -44,9 +47,11 @@ struct BachecaView: View {
                 subtitle: "Bacheca alunno",
                 message: item.messaggio,
                 rawDate: item.data,
-                isUnread: !item.isPresaVisione,
+                sortDate: AtlasDate.parseSchoolDate(item.data) ?? .distantPast,
+                isUnread: !item.isPresaVisione && !client.openedNotices.contains("bacheca-alunno-\(item.pk)"),
                 accentColor: .green,
-                attachments: []
+                attachments: [],
+                schoolNotice: nil
             )
         }
         return (schoolItems + studentItems).sorted {
@@ -55,11 +60,17 @@ struct BachecaView: View {
         }
     }
 
-    private var unreadCount: Int {
-        items.filter(\.isUnread).count
+    private func countUnread(in items: [CommunicationDisplayItem]) -> Int {
+        items.reduce(into: 0) { count, item in
+            if item.isUnread { count += 1 }
+        }
     }
 
-    private var filteredItems: [CommunicationDisplayItem] {
+    private func countAttachments(in items: [CommunicationDisplayItem]) -> Int {
+        items.reduce(into: 0) { $0 += $1.attachments.count }
+    }
+
+    private func filterItems(from items: [CommunicationDisplayItem]) -> [CommunicationDisplayItem] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
 
         return items.filter { item in
@@ -77,67 +88,93 @@ struct BachecaView: View {
     @State private var searchText = ""
     @State private var onlyUnread = false
     @State private var errorMessage: String?
+    @State private var cachedItems: [CommunicationDisplayItem]?
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                LazyVStack(spacing: 16) {
-                    if items.isEmpty {
-                        ContentUnavailableView(
-                            "Nessuna comunicazione",
-                            systemImage: "tray",
-                            description: Text("Quando la scuola pubblica avvisi o materiali, appariranno qui.")
-                        )
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 40)
-                    } else if filteredItems.isEmpty {
-                        filteredEmptyState
-                    } else {
-                        summaryHeader
+        let items = cachedItems ?? makeItems()
+        let unreadCount = countUnread(in: items)
+        let attachmentsCount = countAttachments(in: items)
+        let filteredItems = filterItems(from: items)
 
-                        ForEach(filteredItems) { item in
-                            Button(action: { selectedItem = item }) {
-                                CommunicationCard(
-                                    title: item.title,
-                                    subtitle: item.subtitle,
-                                    message: item.message,
-                                    dateText: item.dateText,
-                                    unread: item.isUnread,
-                                    accentColor: item.accentColor,
-                                    attachmentCount: item.attachments.count,
-                                    showsChevron: true
-                                )
-                            }
-                            .buttonStyle(.pressableCard)
+        NavigationStack {
+            List {
+                if let files = client.dashboard?.sharedDocuments, !files.isEmpty, searchText.isEmpty {
+                    Section {
+                        NavigationLink {
+                            SharedFilesView(documents: files)
+                        } label: {
+                            Label("File condivisi", systemImage: "folder.fill")
+                                .badge(files.count)
                         }
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 20)
+                if items.isEmpty {
+                    ContentUnavailableView(
+                        "Nessuna comunicazione",
+                        systemImage: "tray",
+                        description: Text("Quando la scuola pubblica avvisi o materiali, appariranno qui.")
+                    )
+                    .listRowBackground(Color.clear)
+                } else {
+                    Section {
+                        if filteredItems.isEmpty {
+                            filteredEmptyState
+                        } else {
+                            ForEach(filteredItems) { item in
+                                Button { selectedItem = item } label: {
+                                    CommunicationCard(
+                                        title: item.title,
+                                        subtitle: item.subtitle,
+                                        message: item.message,
+                                        dateText: item.dateText,
+                                        unread: item.isUnread,
+                                        accentColor: item.accentColor,
+                                        attachmentCount: item.attachments.count
+                                    )
+                                }
+                            }
+                        }
+                    } header: {
+                        Text(onlyUnread ? "Da leggere (\(filteredItems.count))" : "Comunicazioni (\(filteredItems.count))")
+                    } footer: {
+                        Text("Allegati totali: \(attachmentsCount)")
+                    }
+                }
             }
-            .scrollIndicators(.hidden)
-            .background(Color(.systemGroupedBackground))
+            .listStyle(.insetGrouped)
             .refreshable { await reload() }
             .navigationTitle("Bacheca")
-            .searchable(
-                text: $searchText,
-                placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "Cerca per titolo o messaggio"
-            )
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Toggle(isOn: $onlyUnread) {
-                            Label("Solo non lette", systemImage: "circle.fill")
+                if !items.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Picker("Comunicazioni", selection: $onlyUnread) {
+                                Label("Tutte (\(items.count))", systemImage: "tray").tag(false)
+                                Label("Da leggere (\(unreadCount))", systemImage: "envelope.badge").tag(true)
+                            }
+                        } label: {
+                            Image(systemName: onlyUnread ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
                         }
-                    } label: {
-                        Image(systemName: onlyUnread ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                            .foregroundStyle(onlyUnread ? Color.teal : Color.secondary)
+                        .accessibilityLabel("Filtra comunicazioni")
+                        .accessibilityValue(onlyUnread ? "Da leggere" : "Tutte")
                     }
-                    .accessibilityLabel("Filtra comunicazioni")
-                    .accessibilityValue(onlyUnread ? "Solo non lette" : "Tutte")
                 }
             }
+            .sensoryFeedback(.selection, trigger: onlyUnread)
+            .onAppear {
+                cachedItems = items
+            }
+            .onChange(of: client.openedNotices) { _, _ in
+                cachedItems = makeItems()
+            }
+            .onChange(of: client.dashboard?.dataAggiornamento) { _, _ in
+                cachedItems = makeItems()
+            }
+            .searchable(
+                text: $searchText,
+                placement: .navigationBarDrawer(displayMode: .automatic),
+                prompt: "Cerca per titolo o messaggio"
+            )
             .sensoryFeedback(.selection, trigger: selectedItem?.id)
             .errorAlert($errorMessage, title: "Aggiornamento non riuscito")
             .sheet(item: $selectedItem) { item in
@@ -146,32 +183,16 @@ struct BachecaView: View {
                     subtitle: item.subtitle,
                     dateText: item.dateText,
                     message: item.message,
-                    attachments: item.attachments
+                    attachments: item.attachments,
+                    accentColor: item.accentColor,
+                    schoolNotice: item.schoolNotice
                 )
+                .onAppear { client.openedNotices.insert(item.id) }
                 .environmentObject(client)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
             }
         }
-    }
-
-    private var summaryHeader: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(filteredItems.count == 1 ? "1 comunicazione" : "\(filteredItems.count) comunicazioni")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-
-            if unreadCount > 0 {
-                Label("\(unreadCount) non lette", systemImage: "circle.fill")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.teal)
-                    .labelStyle(.titleAndIcon)
-                    .accessibilityLabel("\(unreadCount) comunicazioni non lette")
-            }
-
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 2)
     }
 
     private var filteredEmptyState: some View {
@@ -183,14 +204,16 @@ struct BachecaView: View {
                  : "Nessuna comunicazione corrisponde alla ricerca.")
         } actions: {
             Button("Azzera filtri") {
-                onlyUnread = false
-                searchText = ""
+                withAnimation(.snappy) {
+                    onlyUnread = false
+                    searchText = ""
+                }
             }
             .buttonStyle(.borderedProminent)
-            .tint(.teal)
+            .tint(AtlasTheme.accent)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 40)
+        .padding(.top, 30)
     }
 
     private func reload() async {
@@ -208,6 +231,8 @@ struct CommunicationDetailView: View {
     let dateText: String
     let message: String
     let attachments: [Allegato]
+    var accentColor: Color = AtlasTheme.accent
+    var schoolNotice: BachecaItem? = nil
 
     @EnvironmentObject var client: ArgoClient
     @Environment(\.dismiss) private var dismiss
@@ -218,84 +243,127 @@ struct CommunicationDetailView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(alignment: .top) {
-                            Text(title)
-                                .font(.headline)
-                                .lineLimit(2)
+            ZStack {
+                AtlasBackground()
 
-                            Spacer(minLength: 12)
-
-                            Text(dateText)
-                                .font(.caption2)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack(alignment: .center, spacing: 8) {
+                                MetadataLabel(text: subtitle, systemImage: "tag.fill", color: accentColor)
+                                Spacer(minLength: 8)
+                                HStack(spacing: 4) {
+                                    Image(systemName: "calendar")
+                                        .font(.system(size: 9, weight: .bold))
+                                    Text(dateText)
+                                        .monospacedDigit()
+                                }
+                                .font(.caption2.weight(.medium))
                                 .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                                .fixedSize()
+                            }
+
+                            Text(title)
+                                .font(.title2.weight(.bold))
+                                .lineLimit(3)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(18)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .atlasCard()
+
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack(spacing: 7) {
+                                Image(systemName: "text.alignleft")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(accentColor)
+                                Text("Messaggio")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+
+                            Text(message)
+                                .font(.body)
+                                .foregroundStyle(.primary)
+                                .multilineTextAlignment(.leading)
+                                .lineSpacing(4)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(18)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .atlasCard()
+
+                        if let notice = schoolNotice {
+                            if notice.pvRichiesta && !notice.isPresaVisione {
+                                Label("Presa visione richiesta. Conferma su Argo.", systemImage: "signature")
+                                    .font(.subheadline)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            if let address = notice.url, let url = URL(string: address),
+                               ["http", "https"].contains(url.scheme?.lowercased() ?? ""), let host = url.host {
+                                Link(destination: url) {
+                                    Label(host, systemImage: "arrow.up.right.square")
+                                }
+                            }
                         }
 
-                        Text(subtitle)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.teal)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(.teal.opacity(0.12), in: Capsule())
-                    }
+                        if !attachments.isEmpty {
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack(alignment: .center) {
+                                    Text("Allegati")
+                                        .font(.title3.weight(.bold))
+                                    Spacer()
+                                    MetadataLabel(text: "\(attachments.count)", color: accentColor)
+                                }
+                                .padding(.horizontal, 2)
 
-                    Text(message)
-                        .font(.body)
-                        .foregroundStyle(.primary)
-                        .multilineTextAlignment(.leading)
-                        .textSelection(.enabled)
+                                ForEach(attachments, id: \.pk) { allegato in
+                                    Button {
+                                        openAttachment(allegato)
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            IconBadge(systemName: "doc.fill", color: accentColor, size: 38)
 
-                    if !attachments.isEmpty {
-                        Divider()
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(allegato.nomeFile)
+                                                    .font(.subheadline.weight(.semibold))
+                                                    .foregroundStyle(.primary)
+                                                    .lineLimit(1)
+                                                if let descr = allegato.descrizioneFile, !descr.isEmpty {
+                                                    Text(descr)
+                                                        .font(.caption)
+                                                        .foregroundStyle(.secondary)
+                                                        .lineLimit(2)
+                                                }
+                                            }
 
-                        Text("Allegati")
-                            .font(.subheadline.bold())
+                                            Spacer(minLength: 6)
 
-                        VStack(spacing: 12) {
-                            ForEach(attachments, id: \.pk) { allegato in
-                                Button {
-                                    openAttachment(allegato)
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        Image(systemName: "doc.fill")
-                                            .foregroundStyle(.teal)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(allegato.nomeFile)
-                                                .foregroundStyle(.primary)
-                                                .lineLimit(1)
-                                            if let descr = allegato.descrizioneFile, !descr.isEmpty {
-                                                Text(descr)
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
-                                                    .lineLimit(2)
+                                            if loadingAttachmentID == allegato.pk {
+                                                ProgressView()
+                                                    .scaleEffect(0.8)
+                                            } else {
+                                                Image(systemName: "arrow.down.circle.fill")
+                                                    .font(.title3)
+                                                    .foregroundStyle(accentColor)
                                             }
                                         }
-                                        Spacer(minLength: 0)
-                                        if loadingAttachmentID == allegato.pk {
-                                            ProgressView()
-                                                .scaleEffect(0.8)
-                                        } else {
-                                            Image(systemName: "arrow.down.circle")
-                                                .foregroundStyle(.teal)
-                                        }
+                                        .padding(13)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .atlasCard()
                                     }
-                                    .padding(12)
-                                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                                    .buttonStyle(.pressableCard)
+                                    .disabled(loadingAttachmentID != nil)
+                                    .accessibilityHint("Apre o scarica l'allegato")
                                 }
-                                .buttonStyle(.pressableCard)
-                                .disabled(loadingAttachmentID != nil)
-                                .accessibilityHint("Apre o scarica l'allegato")
                             }
                         }
                     }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 18)
                 }
-                .padding()
+                .scrollIndicators(.hidden)
             }
-            .scrollIndicators(.hidden)
             .navigationTitle("Dettaglio")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -14,6 +14,7 @@ public final class ArgoClient: ObservableObject {
     @Published public var loginData: LoginData? { didSet { persistState() } }
     @Published public var profile: Profilo? { didSet { persistState() } }
     @Published public var dashboard: DashboardDati? { didSet { persistState() } }
+    @Published var openedNotices: Set<String> = [] { didSet { persistState() } }
     @Published public var isReady = false
     @Published public var isLoading = false
     
@@ -25,6 +26,7 @@ public final class ArgoClient: ObservableObject {
     public var isRestoringState = false
     var pendingWebLogin: ArgoPendingLogin?
     var persistTask: Task<Void, Never>?
+    var refreshTask: Task<Void, Error>?
     
     public init(
         version: String = argoDefaultVersion
@@ -94,7 +96,7 @@ public final class ArgoClient: ObservableObject {
                 try await fetchProfilo()
             }
             isReady = true
-            if whatData.mostraPallino || dashboard == nil {
+            if whatData.mostraPallino || dashboard?.sharedDocuments == nil {
                 do {
                     try await fetchDashboard()
                 } catch let error as ArgoError where error.isAuthenticationFailure {
@@ -122,6 +124,9 @@ public final class ArgoClient: ObservableObject {
         do {
             try requireReady()
             try await refreshToken()
+            if loginData == nil {
+                try await fetchLoginData()
+            }
             try await fetchDashboard()
         } catch {
             if let argoError = error as? ArgoError, argoError.isAuthenticationFailure {
@@ -156,10 +161,12 @@ public final class ArgoClient: ObservableObject {
         loginData = nil
         profile = nil
         dashboard = nil
+        openedNotices.removeAll()
         isReady = false
         pendingWebLogin = nil
         cookieStorage.removeCookies(since: .distantPast)
         manualCookieJar.removeAll()
+        refreshTask = nil
     }
     
     public func getDettagliProfilo() async throws -> DettagliProfilo {

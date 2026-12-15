@@ -241,7 +241,29 @@ public struct DashboardData: Codable {
     public let dati: [DashboardRaw]
 }
 
+public struct SharedMaterials: Codable {
+    public let listaFile: [APIOperation<SharedDocument>]?
+}
+
+public struct SharedDocument: Codable, PKIdentifiable {
+    public let pk: String
+    public let file: String
+    public let cartella: String?
+    public let messaggio: String?
+    public let data: String
+    public let docente: DocenteInfo?
+    public let listaAllegati: [SharedAttachment]?
+}
+
+public struct SharedAttachment: Codable {
+    public let pk: String
+    public let desNomeLogico: String
+    public let datPubblicazione: String?
+}
+
 public struct DashboardRaw: Codable {
+    public let mediaPerMese: [String: Double]?
+    public let fileCondivisi: SharedMaterials?
     public let fuoriClasse: [APIOperation<FuoriClasse>]?
     public let msg: String?
     public let opzioni: [Opzione]?
@@ -266,6 +288,8 @@ public struct DashboardRaw: Codable {
 }
 
 public struct DashboardDati: Codable {
+    public let mediaPerMese: [String: Double]?
+    public let sharedDocuments: [SharedDocument]?
     public let fuoriClasse:         [FuoriClasse]
     public let msg:                 String
     public let opzioni:             [Opzione]

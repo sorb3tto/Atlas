@@ -15,18 +15,20 @@ struct RegistroView: View {
     @State private var selectedDate: Date?
     @State private var showFilters = false
     @State private var errorMessage: String?
+    @State private var cachedEntries: [RegistroEntry]?
 
-    private var allEntries: [RegistroEntry] {
-        (client.dashboard?.registro ?? []).sorted { lhs, rhs in
-            let left = AtlasDate.parseSchoolDate(lhs.datGiorno) ?? .distantPast
-            let right = AtlasDate.parseSchoolDate(rhs.datGiorno) ?? .distantPast
-            if left == right { return lhs.pk > rhs.pk }
-            return left > right
-        }
+    private func sortedEntries() -> [RegistroEntry] {
+        (client.dashboard?.registro ?? [])
+            .map { ($0, AtlasDate.parseSchoolDate($0.datGiorno) ?? .distantPast) }
+            .sorted { lhs, rhs in
+                if lhs.1 == rhs.1 { return lhs.0.pk > rhs.0.pk }
+                return lhs.1 > rhs.1
+            }
+            .map { $0.0 }
     }
 
-    private var filteredEntries: [RegistroEntry] {
-        allEntries.filter { entry in
+    private func filterEntries(_ entries: [RegistroEntry]) -> [RegistroEntry] {
+        entries.filter { entry in
             let subjectMatch = selectedSubject.isNilOrEmpty || entry.materia == selectedSubject
             let teacherMatch = selectedTeacher.isNilOrEmpty || entry.docente == selectedTeacher
             let dateMatch: Bool = {
@@ -38,8 +40,8 @@ struct RegistroView: View {
         }
     }
 
-    private var groupedByDay: [(day: String, entries: [RegistroEntry])] {
-        Dictionary(grouping: filteredEntries) { AtlasDate.dayKey(from: $0.datGiorno) }
+    private func groupedEntries(byDay entries: [RegistroEntry]) -> [(day: String, entries: [RegistroEntry])] {
+        Dictionary(grouping: entries) { AtlasDate.dayKey(from: $0.datGiorno) }
             .sorted { $0.key > $1.key }
             .map { (
                 day: $0.key,
@@ -52,12 +54,12 @@ struct RegistroView: View {
             )}
     }
 
-    private var uniqueSubjects: [String] {
-        Array(Set(allEntries.map { $0.materia })).sorted()
+    private func uniqueSubjects(in entries: [RegistroEntry]) -> [String] {
+        Array(Set(entries.map(\.materia))).sorted()
     }
 
-    private var uniqueTeachers: [String] {
-        Array(Set(allEntries.map { $0.docente })).sorted()
+    private func uniqueTeachers(in entries: [RegistroEntry]) -> [String] {
+        Array(Set(entries.map(\.docente))).sorted()
     }
 
     private var hasActiveFilters: Bool {
@@ -71,83 +73,54 @@ struct RegistroView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if allEntries.isEmpty {
-                    ScrollView {
-                        ContentUnavailableView {
-                            Label("Nessuna voce", systemImage: "book.closed")
-                        } description: {
-                            Text("Il registro è vuoto. Trascina verso il basso per aggiornare.")
-                        } actions: {
-                            Button("Aggiorna") {
-                                Task { await reload() }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(.teal)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 80)
-                    }
-                    .refreshable { await reload() }
-                } else {
-                    VStack(spacing: 0) {
-                        filterChips
+        let allEntries = cachedEntries ?? sortedEntries()
+        let filteredEntries = filterEntries(allEntries)
+        let groupedByDay = groupedEntries(byDay: filteredEntries)
+        let subjects = uniqueSubjects(in: allEntries)
+        let teachers = uniqueTeachers(in: allEntries)
 
-                        if filteredEntries.isEmpty {
-                            ContentUnavailableView {
-                                Label("Nessun risultato", systemImage: "line.3.horizontal.decrease.circle")
-                            } description: {
-                                Text("Nessuna voce corrisponde ai filtri selezionati.")
-                            } actions: {
-                                Button("Rimuovi filtri") {
-                                    withAnimation(.snappy) { resetFilters() }
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .tint(.teal)
+        NavigationStack {
+            ZStack {
+                AtlasBackground()
+
+                Group {
+                    if allEntries.isEmpty {
+                        emptyState
+                    } else {
+                        VStack(spacing: 0) {
+                            filterChips
+
+                            if filteredEntries.isEmpty {
+                                filteredEmptyState
+                            } else {
+                                entriesList(entries: filteredEntries, groups: groupedByDay)
                             }
-                            .frame(maxHeight: .infinity)
-                        } else {
-                            List {
-                                ForEach(groupedByDay, id: \.day) { group in
-                                    Section {
-                                        ForEach(group.entries) { entry in
-                                            RegistroRow(entry: entry)
-                                        }
-                                    } header: {
-                                        HStack {
-                                            Text(formatDate(group.day))
-                                            Spacer()
-                                            Text(group.entries.count == 1 ? "1 lezione" : "\(group.entries.count) lezioni")
-                                                .textCase(nil)
-                                                .font(.caption2.weight(.medium))
-                                                .foregroundStyle(.secondary)
-                                        }
-                                    }
-                                }
-                            }
-                            .listStyle(.insetGrouped)
                         }
                     }
-                    .refreshable { await reload() }
                 }
             }
             .navigationTitle("Registro")
+            .onAppear {
+                cachedEntries = allEntries
+            }
+            .onChange(of: client.dashboard?.dataAggiornamento) { _, _ in
+                cachedEntries = sortedEntries()
+            }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if let data = client.dashboard {
+                        NavigationLink {
+                            AttendanceView(data: data)
+                        } label: {
+                            Label("Presenze", systemImage: "person.badge.clock")
+                        }
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(action: { showFilters = true }) {
-                        ZStack(alignment: .topTrailing) {
-                            Image(systemName: hasActiveFilters ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                                .foregroundStyle(hasActiveFilters ? Color.teal : Color.secondary)
-                            if activeFilterCount > 0 {
-                                Text("\(activeFilterCount)")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 15, height: 15)
-                                    .background(.teal, in: Circle())
-                                    .offset(x: 6, y: -5)
-                            }
-                        }
+                        Image(systemName: hasActiveFilters ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+                            .symbolRenderingMode(.hierarchical)
+                            .foregroundStyle(hasActiveFilters ? AtlasTheme.accent : Color.primary)
                     }
                     .accessibilityLabel("Filtri")
                     .accessibilityValue(hasActiveFilters ? "\(activeFilterCount) attivi" : "Nessun filtro attivo")
@@ -159,14 +132,84 @@ struct RegistroView: View {
                     selectedSubject: $selectedSubject,
                     selectedTeacher: $selectedTeacher,
                     selectedDate: $selectedDate,
-                    subjects: uniqueSubjects,
-                    teachers: uniqueTeachers,
+                    subjects: subjects,
+                    teachers: teachers,
                     onReset: resetFilters
                 )
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
             }
         }
+    }
+
+    private var emptyState: some View {
+        ScrollView {
+            ContentUnavailableView {
+                Label("Nessuna voce", systemImage: "book.closed")
+            } description: {
+                Text("Il registro è vuoto. Trascina verso il basso per aggiornare.")
+            } actions: {
+                Button("Aggiorna") {
+                    Task { await reload() }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(AtlasTheme.accent)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 80)
+        }
+        .refreshable { await reload() }
+    }
+
+    private var filteredEmptyState: some View {
+        ContentUnavailableView {
+            Label("Nessun risultato", systemImage: "line.3.horizontal.decrease.circle")
+        } description: {
+            Text("Nessuna voce corrisponde ai filtri selezionati.")
+        } actions: {
+            Button("Rimuovi filtri") {
+                withAnimation(.snappy) { resetFilters() }
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(AtlasTheme.accent)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func entriesList(
+        entries: [RegistroEntry],
+        groups: [(day: String, entries: [RegistroEntry])]
+    ) -> some View {
+        let homeworkCount = entries.reduce(0) { $0 + $1.compiti.count }
+        let lessons = entries.count == 1 ? "1 lezione" : "\(entries.count) lezioni"
+        let homework = homeworkCount == 1 ? "1 compito" : "\(homeworkCount) compiti"
+
+        return List {
+            HStack(spacing: 20) {
+                Label(lessons, systemImage: "book.closed.fill")
+                Label(homework, systemImage: "backpack.fill")
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.secondary)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+
+            ForEach(groups, id: \.day) { group in
+                Section {
+                    ForEach(group.entries) { entry in
+                        RegistroRow(entry: entry)
+                    }
+                } header: {
+                    HStack {
+                        Text(formatDate(group.day))
+                        Spacer()
+                        Text(group.entries.count == 1 ? "1 lezione" : "\(group.entries.count) lezioni")
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .refreshable { await reload() }
     }
 
     @ViewBuilder
@@ -197,14 +240,13 @@ struct RegistroView: View {
                         withAnimation(.snappy) { resetFilters() }
                     }
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.teal)
-                    .padding(.horizontal, 4)
+                    .foregroundStyle(AtlasTheme.accent)
+                    .padding(.horizontal, 6)
                     .accessibilityHint("Rimuove tutti i filtri")
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 8)
             }
-            .background(Color(.systemGroupedBackground))
         }
     }
 
@@ -236,17 +278,20 @@ struct FilterChip: View {
         Button(action: onRemove) {
             HStack(spacing: 6) {
                 Image(systemName: systemImage)
-                    .font(.caption2)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(AtlasTheme.accent)
                 Text(title)
                     .font(.caption.weight(.medium))
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                 Image(systemName: "xmark.circle.fill")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 11)
             .padding(.vertical, 8)
-            .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+            .background(AtlasTheme.cardFill, in: Capsule())
+            .frame(minHeight: 44)
         }
         .buttonStyle(.pressableCard)
         .accessibilityLabel("\(title), rimuovi filtro")
@@ -259,13 +304,13 @@ struct RegistroRow: View {
     @State private var copyFeedback = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             headerRow
             activityText
             homeworkSection
         }
         .padding(.vertical, 6)
-        .padding(.horizontal, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture {
             withAnimation(.snappy(duration: 0.25)) { isExpanded.toggle() }
@@ -279,36 +324,33 @@ struct RegistroRow: View {
         .sensoryFeedback(.success, trigger: copyFeedback)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
+        .accessibilityAction { isExpanded.toggle() }
+        .accessibilityAction(named: "Copia", copyToClipboard)
         .accessibilityHint(isExpanded ? "Tocca per comprimere" : "Tocca per espandere")
     }
 
     private var headerRow: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(entry.materia)
-                        .font(.subheadline.bold())
-                    if !entry.isFirmato {
-                        Image(systemName: "pencil.slash")
-                            .font(.caption2)
-                            .foregroundStyle(.orange)
-                            .accessibilityLabel("Non firmato")
-                    }
-                }
-                Text(entry.docente)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(entry.materia)
+                    .font(.headline)
+                Spacer(minLength: 4)
                 Text("Ora \(entry.ora)")
-                    .font(.caption2)
+                    .font(.footnote.weight(.medium))
                     .foregroundStyle(.secondary)
-                    .monospacedDigit()
                 Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.bold))
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(.tertiary)
                     .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                    .accessibilityHidden(true)
+            }
+            Text(entry.docente)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            if !entry.isFirmato {
+                Label("Non firmato", systemImage: "pencil.slash")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.orange)
             }
         }
     }
@@ -317,8 +359,9 @@ struct RegistroRow: View {
     private var activityText: some View {
         if let attivita = entry.attivita, !attivita.isEmpty {
             Text(attivita)
-                .font(.caption)
-                .foregroundStyle(.primary)
+                .font(.subheadline)
+                .foregroundStyle(.primary.opacity(0.88))
+                .lineSpacing(3)
                 .lineLimit(isExpanded ? nil : 2)
         }
     }
@@ -331,32 +374,42 @@ struct RegistroRow: View {
                 return dates.count == 1 ? dates.first : nil
             }()
 
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .center, spacing: 6) {
                     Image(systemName: "pencil.and.list.clipboard")
                         .font(.caption)
-                        .foregroundStyle(Color(.systemTeal))
+                        .foregroundStyle(.orange)
                     Text("Compiti")
-                        .font(.caption.bold())
-                        .foregroundStyle(Color(.systemTeal))
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.orange)
                     Spacer()
                     if let headerDate = headerDate {
-                        Text(headerDate)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                        MetadataLabel(text: headerDate, systemImage: "calendar", color: .orange)
                     }
                 }
 
                 ForEach(Array(entry.compiti.enumerated()), id: \.offset) { _, compito in
-                    HStack(alignment: .top, spacing: 6) {
-                        Text(compito.compito)
-                            .font(.caption)
-                        Spacer()
+                    HStack(alignment: .top, spacing: 8) {
+                        Circle()
+                            .fill(Color.orange.opacity(0.55))
+                            .frame(width: 5, height: 5)
+                            .padding(.top, 5)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(compito.compito)
+                                .font(.subheadline)
+                                .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if headerDate == nil {
+                                Text("Consegna \(AtlasDate.shortDate(from: compito.dataConsegna))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer(minLength: 0)
                     }
                 }
             }
-            .padding(10)
-            .background(Color(.systemTeal).opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -396,25 +449,29 @@ struct FiltersView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Materia") {
+                Section {
                     Picker("Seleziona materia", selection: $selectedSubject) {
                         Text("Tutte").tag(nil as String?)
                         Divider()
                         ForEach(subjects, id: \.self) { Text($0).tag($0 as String?) }
                     }
                     .pickerStyle(.navigationLink)
+                } header: {
+                    Label("Materia", systemImage: "book.closed.fill")
                 }
 
-                Section("Docente") {
+                Section {
                     Picker("Seleziona docente", selection: $selectedTeacher) {
                         Text("Tutti").tag(nil as String?)
                         Divider()
                         ForEach(teachers, id: \.self) { Text($0).tag($0 as String?) }
                     }
                     .pickerStyle(.navigationLink)
+                } header: {
+                    Label("Docente", systemImage: "person.fill")
                 }
 
-                Section("Data") {
+                Section {
                     DatePicker(
                         "Seleziona data",
                         selection: Binding(
@@ -429,6 +486,8 @@ struct FiltersView: View {
                                 .foregroundStyle(.red)
                         }
                     }
+                } header: {
+                    Label("Data", systemImage: "calendar")
                 }
 
                 Section {
@@ -445,6 +504,7 @@ struct FiltersView: View {
                     Text(activeCount == 0 ? "Nessun filtro attivo" : "\(activeCount) filtri attivi")
                 }
             }
+            .tint(AtlasTheme.accent)
             .navigationTitle("Filtri")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

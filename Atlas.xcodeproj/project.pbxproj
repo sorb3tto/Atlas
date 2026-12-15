@@ -28,6 +28,9 @@
 		1384B3792FB4B00500C8B575 /* StatCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1384B3782FB4B00500C8B575 /* StatCard.swift */; };
 		1384B37B2FB76D4100C8B575 /* AtlasDate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1384B37A2FB76D4100C8B575 /* AtlasDate.swift */; };
 		1A7F00022FB76D4100C8B575 /* UIHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A7F00012FB76D4100C8B575 /* UIHelpers.swift */; };
+		ACAB00002FB22151006D8416 /* SchoolViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACAB00002FB22150006D8416 /* SchoolViews.swift */; };
+		ACAB00012FB22151006D8416 /* SchoolAgenda.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACAB00012FB22150006D8416 /* SchoolAgenda.swift */; };
+		ACAB00022FB22151006D8416 /* MonthlyTrend.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACAB00022FB22150006D8416 /* MonthlyTrend.swift */; };
 		C0FFEE022FB9000000A00002 /* ArgoWebAuthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE012FB9000000A00001 /* ArgoWebAuthView.swift */; };
 /* End PBXBuildFile section */
 
@@ -54,6 +57,9 @@
 		1384B3782FB4B00500C8B575 /* StatCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatCard.swift; sourceTree = "<group>"; };
 		1384B37A2FB76D4100C8B575 /* AtlasDate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AtlasDate.swift; sourceTree = "<group>"; };
 		1A7F00012FB76D4100C8B575 /* UIHelpers.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = UIHelpers.swift; sourceTree = "<group>"; };
+		ACAB00002FB22150006D8416 /* SchoolViews.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SchoolViews.swift; sourceTree = "<group>"; };
+		ACAB00012FB22150006D8416 /* SchoolAgenda.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SchoolAgenda.swift; sourceTree = "<group>"; };
+		ACAB00022FB22150006D8416 /* MonthlyTrend.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MonthlyTrend.swift; sourceTree = "<group>"; };
 		C0FFEE012FB9000000A00001 /* ArgoWebAuthView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ArgoWebAuthView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -139,6 +145,9 @@
 				1317B3782FB2217C006D8416 /* RegistroView.swift */,
 				1384B3732FB4AF7000C8B575 /* BachecaView.swift */,
 				1317B3742FB22150006D8416 /* DashboardView.swift */,
+				ACAB00022FB22150006D8416 /* MonthlyTrend.swift */,
+				ACAB00012FB22150006D8416 /* SchoolAgenda.swift */,
+				ACAB00002FB22150006D8416 /* SchoolViews.swift */,
 				C0FFEE012FB9000000A00001 /* ArgoWebAuthView.swift */,
 			);
 			path = Views;
@@ -234,6 +243,9 @@
 				1317B3772FB22162006D8416 /* ProfileView.swift in Sources */,
 				1317B3542FB2188C006D8416 /* AtlasApp.swift in Sources */,
 				1317B3752FB22151006D8416 /* DashboardView.swift in Sources */,
+				ACAB00022FB22151006D8416 /* MonthlyTrend.swift in Sources */,
+				ACAB00012FB22151006D8416 /* SchoolAgenda.swift in Sources */,
+				ACAB00002FB22151006D8416 /* SchoolViews.swift in Sources */,
 				1384B37B2FB76D4100C8B575 /* AtlasDate.swift in Sources */,
 				1A7F00022FB76D4100C8B575 /* UIHelpers.swift in Sources */,
 				1317B3702FB21D97006D8416 /* ArgoClient+Auth.swift in Sources */,
@@ -395,7 +407,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.0.0;
+				MARKETING_VERSION = 2.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = me.cranci.Atlas;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -431,7 +443,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.0.0;
+				MARKETING_VERSION = 2.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = me.cranci.Atlas;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
