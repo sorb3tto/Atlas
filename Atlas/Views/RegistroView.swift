@@ -290,7 +290,7 @@ struct FilterChip: View {
             }
             .padding(.horizontal, 11)
             .padding(.vertical, 8)
-            .background(AtlasTheme.cardFill, in: Capsule())
+            .atlasGlass(in: Capsule(), interactive: true)
             .frame(minHeight: 44)
         }
         .buttonStyle(.pressableCard)

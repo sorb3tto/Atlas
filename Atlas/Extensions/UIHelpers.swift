@@ -29,6 +29,7 @@ extension View {
 
 struct StudentMonogram: View {
     let name: String
+    var interactive = false
     @ScaledMetric(relativeTo: .headline) private var diameter = 52.0
 
     var body: some View {
@@ -36,7 +37,8 @@ struct StudentMonogram: View {
             .font(.headline)
             .foregroundStyle(.tint)
             .frame(width: diameter, height: diameter)
-            .background(AtlasTheme.accent.opacity(0.12), in: Circle())
+            .atlasGlass(in: Circle(), tint: AtlasTheme.accent.opacity(0.12),
+                        interactive: interactive, fallback: AtlasTheme.accent.opacity(0.12))
             .accessibilityHidden(true)
     }
 }

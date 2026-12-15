@@ -163,6 +163,7 @@ struct DashboardView: View {
             }
             .sensoryFeedback(.selection, trigger: showAgenda) { _, shown in shown }
             .navigationDestination(isPresented: $showAgenda) { AgendaView(agenda: agenda, start: agendaStart) }
+            .sensoryFeedback(.selection, trigger: showAttendance) { _, shown in shown }
             .navigationDestination(isPresented: $showAttendance) {
                 if let data = client.dashboard { AttendanceView(data: data) }
             }
@@ -283,7 +284,7 @@ struct StudentGreeting: View {
             .accessibilityElement(children: .combine)
             if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             Button(action: openProfile) {
-                StudentMonogram(name: profile.alunno.nominativo)
+                StudentMonogram(name: profile.alunno.nominativo, interactive: true)
             }
             .buttonStyle(.pressableCard)
             .accessibilityLabel("Apri profilo")
@@ -299,29 +300,61 @@ struct StatsRow: View {
     let onEventsTap: () -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let stacked = typeSize >= .xLarge
-        let layout = stacked
-            ? AnyLayout(VStackLayout(spacing: 10))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
-        layout {
-            Button(action: onAverageTap) {
-                StatCard(title: "Media generale", value: dashboard.mediaGenerale.formatted(.number.precision(.fractionLength(2))), icon: "chart.bar.fill", tint: .blue, stacked: stacked)
-            }
-            if stacked { Divider() }
-            Button(action: onHomeworkTap) {
-                StatCard(title: "Compiti di domani", value: "\(tomorrowHomeworkCount)", icon: "backpack.fill", tint: .orange, stacked: stacked)
-            }
-            if stacked { Divider() }
-            Button(action: onEventsTap) {
-                StatCard(title: "Appello", value: "\(dashboard.appello.count)", icon: "calendar", tint: .purple, stacked: stacked)
+        Group {
+            if typeSize >= .xLarge {
+                metrics(stacked: true)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    metrics(stacked: false)
+                    metrics(stacked: true)
+                }
             }
         }
-        .buttonStyle(.pressableCard)
-        .padding(18)
-        .atlasCard()
-        .animation(reduceMotion ? nil : .snappy, value: dashboard.dataAggiornamento)
+        .buttonStyle(PressableCardStyle(scale: 0.96))
+        .atlasGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private func metrics(stacked: Bool) -> some View {
+        let layout = stacked
+            ? AnyLayout(VStackLayout(spacing: 0))
+            : AnyLayout(HStackLayout(spacing: 0))
+        return layout {
+            Button(action: onAverageTap) {
+                StatCard(
+                    title: "Media", detail: "Generale",
+                    value: dashboard.mediaGenerale.formatted(.number.precision(.fractionLength(2))),
+                    icon: "chart.bar.fill", tint: .blue, stacked: stacked
+                )
+            }
+            .accessibilityHint("Mostra i voti")
+            separator(stacked: stacked)
+            Button(action: onHomeworkTap) {
+                StatCard(
+                    title: "Compiti", detail: "Per domani",
+                    value: "\(tomorrowHomeworkCount)",
+                    icon: "backpack.fill", tint: .orange, stacked: stacked
+                )
+            }
+            .accessibilityHint("Apri l’agenda")
+            separator(stacked: stacked)
+            Button(action: onEventsTap) {
+                StatCard(
+                    title: "Eventi", detail: "Appello",
+                    value: "\(dashboard.appello.count)",
+                    icon: "calendar", tint: .purple, stacked: stacked
+                )
+            }
+            .accessibilityHint("Mostra le presenze")
+        }
+        .padding(.horizontal, stacked ? 16 : 8)
+        .padding(.vertical, stacked ? 4 : 0)
+    }
+
+    private func separator(stacked: Bool) -> some View {
+        Divider()
+            .frame(height: stacked ? nil : 64)
+            .accessibilityHidden(true)
     }
 }

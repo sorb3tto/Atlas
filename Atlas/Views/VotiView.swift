@@ -471,7 +471,7 @@ private struct GradeTrend: View {
                                         .font(.headline)
                                 }
                                 .padding(8)
-                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .atlasGlass(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             }
                     }
                 }

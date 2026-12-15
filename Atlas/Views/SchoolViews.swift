@@ -234,6 +234,7 @@ struct AgendaWeek: View {
     let today: Date
     let openAgenda: (Date) -> Void
     @State private var offset = 0
+    @Namespace private var daySelection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -306,7 +307,15 @@ struct AgendaWeek: View {
                             .padding(7)
                             .frame(minWidth: 36, minHeight: 36)
                             .foregroundStyle(active ? Color.white : .primary)
-                            .background(active ? AtlasTheme.accent : .clear, in: Circle())
+                            .background {
+                                if active {
+                                    Color.clear
+                                        .aspectRatio(1, contentMode: .fit)
+                                        .atlasGlass(in: Circle(), tint: AtlasTheme.accent,
+                                                    interactive: true, fallback: AtlasTheme.accent)
+                                        .matchedGeometryEffect(id: "selectedDay", in: daySelection)
+                                }
+                            }
                         HStack(spacing: 3) {
                             if events.contains(where: { !$0.isReminder }) {
                                 Circle().fill(.orange).frame(width: 5, height: 5)
