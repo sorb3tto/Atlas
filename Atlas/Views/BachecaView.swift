@@ -5,7 +5,56 @@
 //  Created by Francesco on 13/05/26.
 //
 
+import QuickLook
 import SwiftUI
+
+enum NoticeAttachment: Identifiable {
+    case school(Allegato)
+    case student(BachecaAlunnoItem)
+
+    var id: String {
+        switch self {
+        case .school(let file): file.pk
+        case .student(let notice): notice.pk
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .school(let file): file.nomeFile
+        case .student(let notice): notice.nomeFile
+        }
+    }
+
+    var description: String? {
+        if case .school(let file) = self { return file.descrizioneFile }
+        return nil
+    }
+
+    @MainActor
+    func downloadURL(using client: ArgoClient) async throws -> URL {
+        func webURL(_ link: String) -> URL? {
+            guard let url = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)),
+                  let scheme = url.scheme?.lowercased(), ["https", "http"].contains(scheme),
+                  let host = url.host, !host.isEmpty else { return nil }
+            return url
+        }
+
+        switch self {
+        case .school(let file):
+            do {
+                if let url = webURL(try await client.getLinkAllegato(uid: file.pk)) { return url }
+            } catch ArgoError.httpError(404), ArgoError.httpError(405), ArgoError.invalidResponse {
+                if let url = webURL(file.url) { return url }
+                throw ArgoError.invalidResponse("Link all’allegato non disponibile.")
+            }
+            if let url = webURL(file.url) { return url }
+        case .student(let notice):
+            if let url = webURL(try await client.getLinkAllegatoStudente(uid: notice.pk)) { return url }
+        }
+        throw ArgoError.invalidResponse("Link all’allegato non valido.")
+    }
+}
 
 struct BachecaView: View {
     @EnvironmentObject var client: ArgoClient
@@ -19,7 +68,7 @@ struct BachecaView: View {
         let sortDate: Date
         let isUnread: Bool
         let accentColor: Color
-        let attachments: [Allegato]
+        let attachments: [NoticeAttachment]
         let schoolNotice: BachecaItem?
 
         var dateText: String { AtlasDate.shortDate(from: rawDate) }
@@ -36,7 +85,7 @@ struct BachecaView: View {
                 sortDate: AtlasDate.parseSchoolDate(item.data) ?? .distantPast,
                 isUnread: !item.isPresaVisione && !client.openedNotices.contains("bacheca-\(item.pk)"),
                 accentColor: AtlasTheme.accent,
-                attachments: item.listaAllegati,
+                attachments: item.listaAllegati.map(NoticeAttachment.school),
                 schoolNotice: item
             )
         }
@@ -50,7 +99,7 @@ struct BachecaView: View {
                 sortDate: AtlasDate.parseSchoolDate(item.data) ?? .distantPast,
                 isUnread: !item.isPresaVisione && !client.openedNotices.contains("bacheca-alunno-\(item.pk)"),
                 accentColor: .green,
-                attachments: [],
+                attachments: item.nomeFile.isEmpty ? [] : [.student(item)],
                 schoolNotice: nil
             )
         }
@@ -97,51 +146,74 @@ struct BachecaView: View {
         let filteredItems = filterItems(from: items)
 
         NavigationStack {
-            List {
-                if let files = client.dashboard?.sharedDocuments, !files.isEmpty, searchText.isEmpty {
-                    Section {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    if let files = client.dashboard?.sharedDocuments, !files.isEmpty, searchText.isEmpty {
                         NavigationLink {
                             SharedFilesView(documents: files)
                         } label: {
-                            Label("File condivisi", systemImage: "folder.fill")
-                                .badge(files.count)
+                            HStack {
+                                Image(systemName: "folder.fill").foregroundStyle(.tint)
+                                Text("File condivisi")
+                                Spacer()
+                                Text(files.count, format: .number).foregroundStyle(.secondary)
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(16)
+                            .atlasCard()
                         }
+                        .buttonStyle(.pressableCard)
                     }
-                }
-                if items.isEmpty {
-                    ContentUnavailableView(
-                        "Nessuna comunicazione",
-                        systemImage: "tray",
-                        description: Text("Quando la scuola pubblica avvisi o materiali, appariranno qui.")
-                    )
-                    .listRowBackground(Color.clear)
-                } else {
-                    Section {
-                        if filteredItems.isEmpty {
-                            filteredEmptyState
-                        } else {
-                            ForEach(filteredItems) { item in
+                    if items.isEmpty {
+                        ContentUnavailableView(
+                            "Nessuna comunicazione",
+                            systemImage: "tray",
+                            description: Text("Quando la scuola pubblica avvisi o materiali, appariranno qui.")
+                        )
+                    } else if filteredItems.isEmpty {
+                        filteredEmptyState
+                    } else {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(onlyUnread ? "Da leggere" : "Comunicazioni")
+                                    .font(.title2.bold())
+                                Text(filteredItems.count, format: .number)
+                                    .font(.headline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(minHeight: 44)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityAddTraits(.isHeader)
+
+                            AtlasRowGroup(items: filteredItems, id: \.id) { item in
                                 Button { selectedItem = item } label: {
                                     CommunicationCard(
                                         title: item.title,
                                         subtitle: item.subtitle,
                                         message: item.message,
-                                        dateText: item.dateText,
+                                        rawDate: item.rawDate,
                                         unread: item.isUnread,
                                         accentColor: item.accentColor,
                                         attachmentCount: item.attachments.count
                                     )
                                 }
+                                .buttonStyle(.pressableCard)
                             }
                         }
-                    } header: {
-                        Text(onlyUnread ? "Da leggere (\(filteredItems.count))" : "Comunicazioni (\(filteredItems.count))")
-                    } footer: {
                         Text("Allegati totali: \(attachmentsCount)")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
                     }
                 }
+                .padding(.horizontal, 20)
+                .frame(maxWidth: 720)
+                .padding(.top, 12)
+                .padding(.bottom, 28)
             }
-            .listStyle(.insetGrouped)
+            .background(AtlasBackground())
             .refreshable { await reload() }
             .navigationTitle("Bacheca")
             .toolbar {
@@ -230,140 +302,76 @@ struct CommunicationDetailView: View {
     let subtitle: String
     let dateText: String
     let message: String
-    let attachments: [Allegato]
+    let attachments: [NoticeAttachment]
     var accentColor: Color = AtlasTheme.accent
     var schoolNotice: BachecaItem? = nil
 
     @EnvironmentObject var client: ArgoClient
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
 
-    @State private var loadingAttachmentID: String?
+    @State private var loadingAttachment: NoticeAttachment?
+    @State private var previewURL: URL?
+    @State private var sharedFile: URL?
+    @State private var showingShareSheet = false
     @State private var errorMessage: String?
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                AtlasBackground()
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack(alignment: .center, spacing: 8) {
-                                MetadataLabel(text: subtitle, systemImage: "tag.fill", color: accentColor)
-                                Spacer(minLength: 8)
-                                HStack(spacing: 4) {
-                                    Image(systemName: "calendar")
-                                        .font(.system(size: 9, weight: .bold))
-                                    Text(dateText)
-                                        .monospacedDigit()
-                                }
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ViewThatFits(in: .horizontal) {
+                            HStack {
+                                category
+                                Spacer(minLength: 12)
+                                Text(dateText)
                             }
-
-                            Text(title)
-                                .font(.title2.weight(.bold))
-                                .lineLimit(3)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .padding(18)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .atlasCard()
-
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack(spacing: 7) {
-                                Image(systemName: "text.alignleft")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(accentColor)
-                                Text("Messaggio")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            Text(message)
-                                .font(.body)
-                                .foregroundStyle(.primary)
-                                .multilineTextAlignment(.leading)
-                                .lineSpacing(4)
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .padding(18)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .atlasCard()
-
-                        if let notice = schoolNotice {
-                            if notice.pvRichiesta && !notice.isPresaVisione {
-                                Label("Presa visione richiesta. Conferma su Argo.", systemImage: "signature")
-                                    .font(.subheadline)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            if let address = notice.url, let url = URL(string: address),
-                               ["http", "https"].contains(url.scheme?.lowercased() ?? ""), let host = url.host {
-                                Link(destination: url) {
-                                    Label(host, systemImage: "arrow.up.right.square")
-                                }
+                            VStack(alignment: .leading, spacing: 4) {
+                                category
+                                Text(dateText)
                             }
                         }
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
 
-                        if !attachments.isEmpty {
-                            VStack(alignment: .leading, spacing: 10) {
-                                HStack(alignment: .center) {
-                                    Text("Allegati")
-                                        .font(.title3.weight(.bold))
-                                    Spacer()
-                                    MetadataLabel(text: "\(attachments.count)", color: accentColor)
-                                }
-                                .padding(.horizontal, 2)
+                        Text(title)
+                            .font(.title2.bold())
+                            .accessibilityAddTraits(.isHeader)
+                    }
 
-                                ForEach(attachments, id: \.pk) { allegato in
-                                    Button {
-                                        openAttachment(allegato)
-                                    } label: {
-                                        HStack(spacing: 12) {
-                                            IconBadge(systemName: "doc.fill", color: accentColor, size: 38)
+                    if !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(message)
+                            .font(.body)
+                            .lineSpacing(4)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
 
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text(allegato.nomeFile)
-                                                    .font(.subheadline.weight(.semibold))
-                                                    .foregroundStyle(.primary)
-                                                    .lineLimit(1)
-                                                if let descr = allegato.descrizioneFile, !descr.isEmpty {
-                                                    Text(descr)
-                                                        .font(.caption)
-                                                        .foregroundStyle(.secondary)
-                                                        .lineLimit(2)
-                                                }
-                                            }
-
-                                            Spacer(minLength: 6)
-
-                                            if loadingAttachmentID == allegato.pk {
-                                                ProgressView()
-                                                    .scaleEffect(0.8)
-                                            } else {
-                                                Image(systemName: "arrow.down.circle.fill")
-                                                    .font(.title3)
-                                                    .foregroundStyle(accentColor)
-                                            }
-                                        }
-                                        .padding(13)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .atlasCard()
-                                    }
-                                    .buttonStyle(.pressableCard)
-                                    .disabled(loadingAttachmentID != nil)
-                                    .accessibilityHint("Apre o scarica l'allegato")
-                                }
+                    if let notice = schoolNotice {
+                        if notice.pvRichiesta && !notice.isPresaVisione {
+                            Label("Presa visione richiesta. Conferma su Argo.", systemImage: "signature")
+                                .font(.subheadline)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        if let address = notice.url, let url = URL(string: address),
+                           ["http", "https"].contains(url.scheme?.lowercased() ?? ""), let host = url.host {
+                            Link(destination: url) {
+                                Label(host, systemImage: "arrow.up.right.square")
                             }
                         }
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 18)
+
+                    if !attachments.isEmpty {
+                        attachmentList
+                    }
                 }
-                .scrollIndicators(.hidden)
+                .frame(maxWidth: 680, alignment: .leading)
+                .padding(.horizontal, 22)
+                .padding(.top, 14)
+                .padding(.bottom, 32)
+                .frame(maxWidth: .infinity)
             }
+            .background(Color(uiColor: .systemBackground).ignoresSafeArea())
             .navigationTitle("Dettaglio")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -372,32 +380,133 @@ struct CommunicationDetailView: View {
                         .fontWeight(.semibold)
                 }
             }
+            .quickLookPreview($previewURL)
+            .sheet(isPresented: $showingShareSheet, onDismiss: {
+                if let sharedFile {
+                    try? FileManager.default.removeItem(at: sharedFile.deletingLastPathComponent())
+                    self.sharedFile = nil
+                }
+            }) {
+                if let sharedFile { AttachmentShareSheet(file: sharedFile) }
+            }
+            .onChange(of: previewURL) { previous, current in
+                if let previous, current == nil {
+                    try? FileManager.default.removeItem(at: previous.deletingLastPathComponent())
+                }
+            }
+            .task(id: loadingAttachment?.id) {
+                guard let attachment = loadingAttachment else { return }
+                defer { loadingAttachment = nil }
+                do {
+                    try await openAttachment(attachment)
+                } catch {
+                    if !Task.isCancelled { errorMessage = error.localizedDescription }
+                }
+            }
             .errorAlert($errorMessage, title: "Allegato non disponibile")
         }
     }
 
-    private func openAttachment(_ allegato: Allegato) {
-        if let url = URL(string: allegato.url),
-           let scheme = url.scheme?.lowercased(),
-           scheme == "http" || scheme == "https" {
-            openURL(url)
-            return
-        }
+    private var category: some View {
+        Text(subtitle)
+            .fontWeight(.semibold)
+            .foregroundStyle(accentColor)
+    }
 
-        guard loadingAttachmentID == nil else { return }
-        loadingAttachmentID = allegato.pk
+    private var attachmentList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Divider()
+            Label("Allegati (\(attachments.count))", systemImage: "paperclip")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.top, 18)
+                .padding(.bottom, 4)
 
-        Task {
-            defer { loadingAttachmentID = nil }
-            do {
-                let link = try await client.getLinkAllegato(uid: allegato.pk)
-                guard let url = URL(string: link) else {
-                    throw ArgoError.invalidResponse("Link all'allegato non valido.")
+            ForEach(attachments) { attachment in
+                if attachment.id != attachments.first?.id {
+                    Divider()
                 }
-                openURL(url)
-            } catch {
-                errorMessage = error.localizedDescription
+                Button {
+                    loadingAttachment = attachment
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "doc")
+                            .font(.title3)
+                            .foregroundStyle(accentColor)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(attachment.name)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.primary)
+                            if let description = attachment.description, !description.isEmpty {
+                                Text(description)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        if loadingAttachment?.id == attachment.id {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "arrow.down.circle")
+                                .font(.title3)
+                                .foregroundStyle(accentColor)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .padding(.vertical, 14)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressableCard)
+                .disabled(loadingAttachment != nil)
+                .accessibilityHint("Apre o scarica l’allegato")
             }
         }
     }
+
+    private func openAttachment(_ attachment: NoticeAttachment) async throws {
+        let url = try await attachment.downloadURL(using: client)
+        try Task.checkCancellation()
+        let (temporary, response) = try await URLSession.shared.download(from: url)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        try Task.checkCancellation()
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              http.mimeType != "text/html", http.mimeType != "application/json" else {
+            throw ArgoError.invalidResponse("Impossibile scaricare l’allegato. Riprova più tardi.")
+        }
+
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let name = (attachment.name as NSString).lastPathComponent
+        guard !["", ".", "..", "/"].contains(name) else {
+            throw ArgoError.invalidResponse("Nome file non valido.")
+        }
+        let file = folder.appendingPathComponent(name)
+        try files.createDirectory(at: folder, withIntermediateDirectories: false)
+        do {
+            try files.moveItem(at: temporary, to: file)
+        } catch {
+            try? files.removeItem(at: folder)
+            throw error
+        }
+        if QLPreviewController.canPreview(file as NSURL) {
+            previewURL = file
+        } else {
+            sharedFile = file
+            showingShareSheet = true
+        }
+    }
+}
+
+private struct AttachmentShareSheet: UIViewControllerRepresentable {
+    let file: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [file], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

@@ -90,9 +90,9 @@ struct DashboardView: View {
                                 } label: {
                                     CommunicationCard(
                                         title: item.autore.isEmpty ? "Comunicazione" : item.autore,
-                                        subtitle: item.categoria.isEmpty ? "Comunicazione" : item.categoria,
+                                        subtitle: item.categoria.isEmpty ? "Bacheca scuola" : item.categoria,
                                         message: item.messaggio,
-                                        dateText: AtlasDate.shortDate(from: item.data),
+                                        rawDate: item.data,
                                         unread: !item.isPresaVisione && !client.openedNotices.contains("bacheca-\(item.pk)"),
                                         accentColor: AtlasTheme.accent,
                                         attachmentCount: item.listaAllegati.count
@@ -178,7 +178,7 @@ struct DashboardView: View {
                     subtitle: item.categoria.isEmpty ? "Bacheca scuola" : item.categoria,
                     dateText: AtlasDate.shortDate(from: item.data),
                     message: item.messaggio,
-                    attachments: item.listaAllegati,
+                    attachments: item.listaAllegati.map(NoticeAttachment.school),
                     schoolNotice: item
                 )
                 .onAppear { client.openedNotices.insert("bacheca-\(item.pk)") }
@@ -227,17 +227,7 @@ struct PreviewSection<Item, ID: Hashable, Content: View>: View {
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityHint("Mostra tutto")
-                VStack(spacing: 0) {
-                    ForEach(items, id: id) { item in
-                        if item[keyPath: id] != items.first?[keyPath: id] {
-                            Divider()
-                        }
-                        content(item)
-                            .padding(.vertical, 6)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .atlasCard()
+                AtlasRowGroup(items: items, id: id, content: content)
             }
         }
     }

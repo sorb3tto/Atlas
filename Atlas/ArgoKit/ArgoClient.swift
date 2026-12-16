@@ -188,25 +188,30 @@ public final class ArgoClient: ObservableObject {
     
     public func getLinkAllegato(uid: String) async throws -> String {
         try requireReady()
-        let response: DownloadAllegatoResponse = try await apiRequest(
-            "famiglia/downloadallegatobacheca",
-            jsonBody: ["uid": uid]
-        )
-        guard response.success, let url = response.url else { throw ArgoError.apiError(response.msg ?? "Errore") }
-        return url
+        return try await attachmentLink("downloadallegatobacheca", body: ["uid": uid])
     }
-    
+
     public func getLinkAllegatoStudente(uid: String, pkScheda: String? = nil) async throws -> String {
         try requireReady()
-        let pk = pkScheda ?? profile?.scheda.pk ?? ""
-        let response: DownloadAllegatoResponse = try await apiRequest(
-            "famiglia/downloadallegatobachecaalunno",
-            jsonBody: ["uid": uid, "pkScheda": pk]
-        )
-        guard response.success, let url = response.url else { throw ArgoError.apiError(response.msg ?? "Errore") }
-        return url
+        guard let pk = pkScheda ?? profile?.scheda.pk, !pk.isEmpty else {
+            throw ArgoError.invalidResponse("Scheda alunno non disponibile.")
+        }
+        return try await attachmentLink("downloadallegatobachecaalunno", body: ["uid": uid, "pkScheda": pk])
     }
-    
+
+    private func attachmentLink(_ path: String, body: [String: String]) async throws -> String {
+        let response: DownloadAllegatoResponse
+        do {
+            response = try await apiRequest(path, jsonBody: body)
+        } catch ArgoError.httpError(let status) where status == 404 || status == 405 {
+            response = try await apiRequest("famiglia/\(path)", jsonBody: body)
+        }
+        guard response.success, let link = response.url, !link.isEmpty else {
+            throw ArgoError.apiError(response.msg ?? "Link all’allegato non disponibile.")
+        }
+        return link
+    }
+
     public func getVotiScrutinio() async throws -> [PeriodoScrutinio]? {
         try requireReady()
         let response: VotiScrutinioResponse = try await apiRequest(

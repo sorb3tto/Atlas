@@ -27,6 +27,28 @@ extension View {
     }
 }
 
+struct AtlasRowGroup<Item, ID: Hashable, Content: View>: View {
+    let items: [Item]
+    let id: KeyPath<Item, ID>
+    @ViewBuilder let content: (Item) -> Content
+
+    var body: some View {
+        LazyVStack(spacing: 0) {
+            ForEach(items, id: id) { item in
+                VStack(spacing: 0) {
+                    if item[keyPath: id] != items.first?[keyPath: id] {
+                        Divider()
+                    }
+                    content(item)
+                        .padding(.vertical, 6)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .atlasCard()
+    }
+}
+
 struct StudentMonogram: View {
     let name: String
     var interactive = false
