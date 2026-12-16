@@ -38,33 +38,6 @@ public enum APIOperation<T: Codable>: Codable {
     }
 }
 
-public enum APIOperationCustomPK<T: Codable>: Codable {
-    case delete(String)
-    case insert(T)
-    
-    private enum CodingKeys: String, CodingKey { case operazione, pk }
-    
-    public init(from decoder: Decoder) throws {
-        let c  = try decoder.container(keyedBy: CodingKeys.self)
-        let op = try c.decodeIfPresent(String.self, forKey: .operazione)
-        if op == "D" {
-            self = .delete(try c.decode(String.self, forKey: .pk))
-        } else {
-            self = .insert(try T(from: decoder))
-        }
-    }
-    
-    public func encode(to encoder: Encoder) throws {
-        switch self {
-        case .delete(let pk):
-            var c = encoder.container(keyedBy: CodingKeys.self)
-            try c.encode("D", forKey: .operazione)
-            try c.encode(pk,  forKey: .pk)
-        case .insert(let v): try v.encode(to: encoder)
-        }
-    }
-}
-
 public struct Token: Codable {
     public let access_token:  String
     public let expires_in:    Int
@@ -277,7 +250,7 @@ public struct DashboardRaw: Codable {
     public let bachecaAlunno: [APIOperation<BachecaAlunnoItem>]?
     public let registro: [APIOperation<RegistroEntry>]?
     public let appello: [APIOperation<AppelloEntry>]?
-    public let prenotazioniAlunni: [APIOperationCustomPK<PrenotazioneAlunno>]?
+    public let prenotazioniAlunni: [APIOperation<PrenotazioneAlunno>]?
     public let listaDocentiClasse: [DocenteClasse]?
     public let mediaMaterie: [String: MediaMateria]?
     public let mediaPerPeriodo: [String: MediaPeriodo]?
@@ -481,7 +454,9 @@ public struct AppelloEntry: Codable, Identifiable, PKIdentifiable {
     public let nota:                   String
 }
 
-public struct PrenotazioneAlunno: Codable {
+public struct PrenotazioneAlunno: Codable, PKIdentifiable {
+    public var pk: String { prenotazione.pk }
+
     public let datEvento:    String
     public let prenotazione: Prenotazione
     public let disponibilita: DisponibilitaPrenotazione
@@ -567,31 +542,6 @@ public struct MediaPeriodo: Codable {
     public let mediaGenerale:  Double
     public let listaMaterie:   [String: MediaMateria]
     public let mediaMese:      [String: Double]
-}
-
-public struct OrarioGiornalieroResponse: Codable {
-    public let success: Bool
-    public let msg:     String?
-    public let data:    OrarioData
-}
-
-public struct OrarioData: Codable {
-    public let dati: [String: [OraLezione]]
-}
-
-public struct OraLezione: Codable, Identifiable {
-    public var id: String { pk ?? "\(numOra)-\(docente)" }
-    public let numOra:          Int
-    public let mostra:          Bool
-    public let desCognome:      String
-    public let desNome:         String
-    public let docente:         String
-    public let materia:         String
-    public let pk:              String?
-    public let desDenominazione: String
-    public let desEmail:        String
-    public let desSezione:      String
-    public let ora:             String?
 }
 
 public struct DettagliProfiloResponse: Codable {
@@ -683,182 +633,6 @@ public struct DettagliAlunno: Codable {
         try container.encode(desTelefono, forKey: .desTelefono)
         try container.encode(sesso, forKey: .sesso)
         try container.encode(desComuneRecapito, forKey: .desComuneRecapito)
-    }
-}
-
-public struct TasseResponse: Codable {
-    public let success:          Bool
-    public let msg:              String?
-    public let data:             [Tassa]
-    public let isPagOnlineAttivo: Bool
-}
-
-public struct Tassa: Codable, Identifiable {
-    public var id: String { iuv ?? descrizione }
-    public let importoPrevisto:         String
-    public let dataPagamento:           String?
-    public let listaSingoliPagamenti:   [SingoloPagamento]?
-    public let dataCreazione:           String?
-    public let scadenza:                String
-    public let rptPresent:              Bool
-    public let rata:                    String
-    public let iuv:                     String?
-    public let importoTassa:            String
-    public let stato:                   String
-    public let descrizione:             String
-    public let debitore:                String
-    public let importoPagato:           String?
-    public let pagabileOltreScadenza:   Bool
-    public let rtPresent:               Bool
-    public let isPagoOnLine:            Bool
-    public let status:                  String
-}
-
-public struct SingoloPagamento: Codable {
-    public let importoTassa:    String?
-    public let descrizione:     String?
-    public let importoPrevisto: String?
-}
-
-public struct RicevimentiResponse: Codable {
-    public let success: Bool
-    public let msg:     String?
-    public let data:    RicevimentiData
-}
-
-public struct RicevimentiData: Codable {
-    public let disponibilita:   [String: [DisponibilitaRicevimento]]
-    public let genitoreOAlunno: [GenitoreAlunnoInfo]
-    public let tipoAccesso:     String
-    public let prenotazioni:    [PrenotazioneRicevimento]
-}
-
-public struct DisponibilitaRicevimento: Codable {
-    public let pk:                       String
-    public let desNota:                  String
-    public let numMax:                   Int
-    public let docente:                  DocenteRecapito
-    public let numPrenotazioniAnnullate: Int?
-    public let flgAttivo:                String
-    public let oraFine:                  String
-    public let indisponibilita:          String?
-    public let datInizioPrenotazione:    String
-    public let desUrl:                   String
-    public let unaTantum:                String?
-    public let oraInizioPrenotazione:    String
-    public let datScadenza:              String
-    public let desLuogoRicevimento:      String
-    public let oraInizio:                String
-    public let flgMostraEmail:           String?
-    public let desEMailDocente:          String?
-    public let numPrenotazioni:          Int
-}
-
-public struct DocenteRecapito: Codable {
-    public let desCognome: String
-    public let desNome:    String
-    public let pk:         String
-    public let desEmail:   String?
-}
-
-public struct GenitoreAlunnoInfo: Codable {
-    public let desEMail:   String
-    public let nominativo: String
-    public let pk:         String
-    public let telefono:   String
-}
-
-public struct PrenotazioneRicevimento: Codable {
-    public let operazione:   String
-    public let datEvento:    String
-    public let prenotazione: Prenotazione
-    public let disponibilita: DisponibilitaPrenotazione
-    public let docente:      DocenteInfo
-}
-
-public struct VotiScrutinioResponse: Codable {
-    public let success: Bool
-    public let msg:     String?
-    public let data:    VotiScrutinioData
-}
-
-public struct VotiScrutinioData: Codable {
-    public let votiScrutinio: [VotoScrutinio]
-}
-
-public struct VotoScrutinio: Codable {
-    public let periodi: [PeriodoScrutinio]
-    public let pk:      String
-}
-
-public struct PeriodoScrutinio: Codable {
-    public let desDescrizione:  String
-    public let materie:         [String]
-    public let suddivisione:    String?
-    public let votiGiudizi:     Bool
-    public let scrutinioFinale: Bool
-}
-
-public struct CurriculumResponse: Codable {
-    public let success: Bool
-    public let msg:     String?
-    public let data:    CurriculumData
-}
-
-public struct CurriculumData: Codable {
-    public let curriculum: [CurriculumEntry]
-}
-
-public struct CurriculumEntry: Codable, Identifiable {
-    public var id: String { pkScheda }
-    public let pkScheda:        String
-    public let classe:          String
-    public let anno:            Int
-    public let credito:         Int
-    public let mostraInfo:      Bool
-    public let mostraCredito:   Bool
-    public let isSuperiore:     Bool
-    public let isInterruzioneFR: Bool
-    public let media:           String?
-    public let CVAbilitato:     Bool
-    public let ordineScuola:    String
-    
-    enum CodingKeys: String, CodingKey {
-        case pkScheda, classe, anno, credito, mostraInfo, mostraCredito,
-             isSuperiore, isInterruzioneFR, media, CVAbilitato, cvabilitato,
-             ordineScuola
-    }
-    
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        pkScheda = try container.decodeIfPresent(String.self, forKey: .pkScheda) ?? ""
-        classe = try container.decodeIfPresent(String.self, forKey: .classe) ?? ""
-        anno = try container.decodeIfPresent(Int.self, forKey: .anno) ?? 0
-        credito = try container.decodeIfPresent(Int.self, forKey: .credito) ?? 0
-        mostraInfo = try container.decodeIfPresent(Bool.self, forKey: .mostraInfo) ?? false
-        mostraCredito = try container.decodeIfPresent(Bool.self, forKey: .mostraCredito) ?? false
-        isSuperiore = try container.decodeIfPresent(Bool.self, forKey: .isSuperiore) ?? false
-        isInterruzioneFR = try container.decodeIfPresent(Bool.self, forKey: .isInterruzioneFR) ?? false
-        media = try container.decodeIfPresent(String.self, forKey: .media)
-        CVAbilitato = try container.decodeIfPresent(Bool.self, forKey: .CVAbilitato)
-            ?? container.decodeIfPresent(Bool.self, forKey: .cvabilitato)
-            ?? false
-        ordineScuola = try container.decodeIfPresent(String.self, forKey: .ordineScuola) ?? ""
-    }
-    
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(pkScheda, forKey: .pkScheda)
-        try container.encode(classe, forKey: .classe)
-        try container.encode(anno, forKey: .anno)
-        try container.encode(credito, forKey: .credito)
-        try container.encode(mostraInfo, forKey: .mostraInfo)
-        try container.encode(mostraCredito, forKey: .mostraCredito)
-        try container.encode(isSuperiore, forKey: .isSuperiore)
-        try container.encode(isInterruzioneFR, forKey: .isInterruzioneFR)
-        try container.encodeIfPresent(media, forKey: .media)
-        try container.encode(CVAbilitato, forKey: .CVAbilitato)
-        try container.encode(ordineScuola, forKey: .ordineScuola)
     }
 }
 

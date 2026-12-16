@@ -162,7 +162,8 @@ extension ArgoClient {
         }
     }
     
-    func apiRequestRaw(_ path: String, method: String? = nil, jsonBody: Encodable? = nil, validateStatus: Bool = true, isRetry: Bool = false) async throws -> (Data, URLResponse) {
+    func apiRequestRaw(_ path: String, method: String? = nil, jsonBody: Encodable? = nil, isRetry: Bool = false) async throws -> (Data, URLResponse) {
+        let current = session
         let hasBody = jsonBody != nil
         let httpMethod = method ?? (hasBody ? "POST" : "GET")
         
@@ -194,9 +195,10 @@ extension ArgoClient {
         
         do {
             let (data, response) = try await session.data(for: request)
+            try checkSession(current)
             storeCookies(from: response, fallbackURL: request.url)
             
-            if validateStatus, let http = response as? HTTPURLResponse {
+            if let http = response as? HTTPURLResponse {
                 if http.statusCode == 401 || http.statusCode == 403 || http.statusCode == 458 {
                     let canRefresh = !isRetry
                         && token != nil
@@ -205,14 +207,15 @@ extension ArgoClient {
                     
                     if canRefresh {
                         try await refreshToken(force: true)
+                        try checkSession(current)
                         if loginData == nil {
                             try await fetchLoginData()
+                            try checkSession(current)
                         }
                         return try await apiRequestRaw(
                             path,
                             method: method,
                             jsonBody: jsonBody,
-                            validateStatus: validateStatus,
                             isRetry: true
                         )
                     }
@@ -226,6 +229,7 @@ extension ArgoClient {
             
             return (data, response)
         } catch let error as ArgoError {
+            try checkSession(current)
             if error.isAuthenticationFailure {
                 resetSession()
             }
@@ -236,6 +240,7 @@ extension ArgoClient {
     }
     
     func fetchLoginData() async throws {
+        let current = session
         let body: [String: String] = [
             "lista-opzioni-notifiche": "{}",
             "lista-x-auth-token": "[]",
@@ -245,16 +250,20 @@ extension ArgoClient {
         guard response.success, let first = response.data.first else {
             throw ArgoError.apiError(response.msg ?? "Errore nel recupero dati di login")
         }
+        try checkSession(current)
         loginData = first
     }
     
     func fetchProfilo() async throws {
+        let current = session
         let response: ProfiloResponse = try await apiRequest("profilo")
         guard response.success else { throw ArgoError.apiError(response.msg ?? "Errore profilo") }
+        try checkSession(current)
         profile = response.data
     }
     
     func fetchDashboard() async throws {
+        let current = session
         guard let prof = profile else { return }
         
         let cached = dashboard?.sharedDocuments == nil ? nil : dashboard
@@ -265,6 +274,7 @@ extension ArgoClient {
         ]
         
         let (data, response) = try await apiRequestRaw("dashboard/dashboard", jsonBody: body)
+        try checkSession(current)
         let serverDate = parseHTTPDate((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "date")) ?? Date()
         let decoded = try argoJSONDecoder.decode(DashboardResponse.self, from: data)
         guard decoded.success, let raw = decoded.data.dati.first else {
@@ -289,11 +299,7 @@ extension ArgoClient {
             bachecaAlunno: handleOperation(raw.bachecaAlunno ?? [], old: previous?.bachecaAlunno),
             registro: handleOperation(raw.registro ?? [], old: previous?.registro),
             appello: handleOperation(raw.appello ?? [], old: previous?.appello),
-            prenotazioniAlunni: handleOperationCustomPK(
-                raw.prenotazioniAlunni ?? [],
-                old: previous?.prenotazioniAlunni,
-                pk: { $0.prenotazione.pk }
-            ),
+            prenotazioniAlunni: handleOperation(raw.prenotazioniAlunni ?? [], old: previous?.prenotazioniAlunni),
             listaDocentiClasse: raw.listaDocentiClasse ?? previous?.listaDocentiClasse ?? [],
             mediaMaterie: raw.mediaMaterie ?? previous?.mediaMaterie ?? [:],
             mediaPerPeriodo: raw.mediaPerPeriodo ?? previous?.mediaPerPeriodo,

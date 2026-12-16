@@ -45,6 +45,7 @@ struct RootView: View {
                     ).combined(with: .opacity))
             }
         }
+        .errorAlert($client.sessionError, title: "Aggiornamento non riuscito")
         .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: client.isReady)
         .transaction { transaction in
             if reduceMotion {

@@ -18,7 +18,6 @@ struct LoginView: View {
 
     @State private var webLogin: WebLoginRequest?
     @State private var isWebLoading = true
-    @State private var isCompleting = false
     @State private var errorMsg: String?
     @State private var errorFeedback = 0
 
@@ -40,14 +39,14 @@ struct LoginView: View {
                             ZStack {
                                 Text("Accedi con Argo")
                                     .font(.headline)
-                                    .opacity(isCompleting ? 0 : 1)
-                                if isCompleting { ProgressView().tint(.white) }
+                                    .opacity(client.isLoading ? 0 : 1)
+                                if client.isLoading { ProgressView().tint(.white) }
                             }
                             .padding(.horizontal, 22)
                         }
                         .atlasPrimaryAction()
                         .controlSize(.large)
-                        .disabled(isCompleting)
+                        .disabled(client.isLoading)
                         .padding(.top, 16)
                         .accessibilityHint("Apre la pagina di accesso ufficiale di Argo")
 
@@ -93,11 +92,8 @@ struct LoginView: View {
 
     private func handleCallback(_ url: URL) {
         webLogin = nil
-        isCompleting = true
 
         Task {
-            defer { isCompleting = false }
-
             do {
                 try await client.completeWebLogin(callbackURL: url)
             } catch {

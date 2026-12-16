@@ -66,7 +66,6 @@ public enum ArgoError: LocalizedError {
 struct ArgoPendingLogin {
     let codeVerifier: String
     let state: String
-    let nonce: String
 }
 
 let argoJSONDecoder = JSONDecoder()
@@ -199,6 +198,7 @@ func handleOperation<T: PKIdentifiable>(_ incoming: [APIOperation<T>], old: [T]?
         case .delete(let pk):
             toDelete.insert(pk)
         case .insert(let value):
+            toDelete.remove(value.pk)
             if let index = indexByPK[value.pk] {
                 result[index] = value
             } else {
@@ -209,33 +209,6 @@ func handleOperation<T: PKIdentifiable>(_ incoming: [APIOperation<T>], old: [T]?
     }
     
     return toDelete.isEmpty ? result : result.filter { !toDelete.contains($0.pk) }
-}
-
-func handleOperationCustomPK<T>(_ incoming: [APIOperationCustomPK<T>], old: [T]?, pk: (T) -> String) -> [T] {
-    var result: [T] = old ?? []
-    var indexByKey: [String: Int] = [:]
-    indexByKey.reserveCapacity(result.count)
-    for (index, item) in result.enumerated() {
-        indexByKey[pk(item)] = index
-    }
-    var toDelete = Set<String>()
-    
-    for item in incoming {
-        switch item {
-        case .delete(let pkValue):
-            toDelete.insert(pkValue)
-        case .insert(let value):
-            let key = pk(value)
-            if let index = indexByKey[key] {
-                result[index] = value
-            } else {
-                indexByKey[key] = result.count
-                result.append(value)
-            }
-        }
-    }
-    
-    return toDelete.isEmpty ? result : result.filter { !toDelete.contains(pk($0)) }
 }
 
 final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate {

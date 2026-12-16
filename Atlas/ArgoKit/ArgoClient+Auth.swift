@@ -18,8 +18,10 @@ extension ArgoClient {
             return
         }
         
+        let current = session
         let task = Task { @MainActor in
-            defer { self.refreshTask = nil }
+            try self.checkSession(current)
+            defer { if self.session === current { self.refreshTask = nil } }
             try await self.performTokenRefresh()
         }
         refreshTask = task
@@ -46,6 +48,7 @@ extension ArgoClient {
             ("client_id", argoClientId),
         ])
         
+        let current = session
         let data: Data
         let response: URLResponse
         do {
@@ -100,6 +103,7 @@ extension ArgoClient {
             nextScope = token.scope
         }
         
+        try checkSession(current)
         self.token = Token(
             access_token: partial.access_token,
             expires_in: partial.expires_in,
@@ -126,10 +130,10 @@ extension ArgoClient {
             throw ArgoError.invalidLoginURL
         }
         
+        if token != nil { resetSession() }
         pendingWebLogin = ArgoPendingLogin(
             codeVerifier: codeVerifier,
-            state: state,
-            nonce: nonce
+            state: state
         )
         return url
     }
@@ -138,8 +142,9 @@ extension ArgoClient {
         guard let pending = pendingWebLogin else { throw ArgoError.invalidWebLogin }
         pendingWebLogin = nil
         
+        let current = session
         isLoading = true
-        defer { isLoading = false }
+        defer { if session === current { isLoading = false } }
         
         do {
             if let error = queryValue("error", in: callbackURL) {
@@ -155,14 +160,20 @@ extension ArgoClient {
                 throw ArgoError.invalidLoginCode
             }
             
-            token = try await exchangeCodeForToken(
+            let newToken = try await exchangeCodeForToken(
                 code: code,
                 codeVerifier: pending.codeVerifier
             )
+            try checkSession(current)
+            token = newToken
             try await loadSession(hadToken: false)
         } catch {
+            try checkSession(current)
             if let argoError = error as? ArgoError, argoError.isAuthenticationFailure {
                 resetSession()
+            } else if isReady {
+                sessionError = error.localizedDescription
+                return
             }
             throw error
         }

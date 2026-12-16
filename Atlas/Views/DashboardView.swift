@@ -112,27 +112,15 @@ struct DashboardView: View {
                     .frame(maxWidth: 720)
                     .padding(.top, 12)
                     .padding(.bottom, 28)
+                    if client.dashboard == nil {
+                        emptyDashboard
+                            .containerRelativeFrame(.vertical)
+                    }
                 }
                 .scrollIndicators(.hidden)
-
-                if client.dashboard == nil {
-                    if isRefreshing || client.isLoading {
-                        ProgressView("Caricamento in corso…")
-                            .padding(20)
-                            .atlasCard()
-                    } else {
-                        ContentUnavailableView {
-                            Label("Dati non disponibili", systemImage: "wifi.exclamationmark")
-                        } description: {
-                            Text("Aggiorna per provare a recuperare i dati da Argo.")
-                        } actions: {
-                            Button("Riprova") {
-                                Task { await refresh() }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(AtlasTheme.accent)
-                        }
-                    }
+                .scrollBounceBehavior(.always, axes: .vertical)
+                .refreshable {
+                    await Task { await refresh() }.value
                 }
             }
             .navigationTitle("Oggi")
@@ -153,7 +141,7 @@ struct DashboardView: View {
                     .accessibilityHint("Scarica i dati più recenti da Argo")
                 }
             }
-            .refreshable { await refresh() }
+            .errorAlert($errorMessage, title: "Aggiornamento non riuscito")
             .sensoryFeedback(.success, trigger: refreshSuccessCount)
             .onChange(of: client.dashboard?.dataAggiornamento, initial: true) { _, _ in
                 agenda = SchoolAgenda(entries: client.dashboard?.registro ?? [], reminders: client.dashboard?.promemoria ?? [])
@@ -185,6 +173,27 @@ struct DashboardView: View {
                 .environmentObject(client)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var emptyDashboard: some View {
+        if isRefreshing || client.isLoading {
+            ProgressView("Caricamento in corso…")
+                .padding(20)
+                .atlasCard()
+        } else {
+            ContentUnavailableView {
+                Label("Dati non disponibili", systemImage: "wifi.exclamationmark")
+            } description: {
+                Text("Aggiorna per provare a recuperare i dati da Argo.")
+            } actions: {
+                Button("Riprova") {
+                    Task { await refresh() }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(AtlasTheme.accent)
             }
         }
     }

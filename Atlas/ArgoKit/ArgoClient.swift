@@ -18,10 +18,12 @@ public final class ArgoClient: ObservableObject {
     @Published public var isReady = false
     @Published public var isLoading = false
     
+    @Published var sessionError: String?
+
     public let version: String
-    public let cookieStorage: HTTPCookieStorage
+    public private(set) var cookieStorage: HTTPCookieStorage
     public var manualCookieJar: [String: [String: String]] = [:]
-    public let session: URLSession
+    public private(set) var session: URLSession
     public let stateFileURL: URL
     public var isRestoringState = false
     var pendingWebLogin: ArgoPendingLogin?
@@ -34,6 +36,25 @@ public final class ArgoClient: ObservableObject {
         self.version = version
         self.stateFileURL = ArgoClient.makeStateFileURL()
         
+        (session, cookieStorage) = Self.makeSession()
+        restorePersistedState()
+
+        if token != nil {
+            isLoading = true
+            Task { [weak self, session] in
+                guard let self, self.session === session else { return }
+                do {
+                    try await self.login()
+                } catch {
+                    if self.session === session {
+                        self.sessionError = error.localizedDescription
+                    }
+                }
+            }
+        }
+    }
+
+    private static func makeSession() -> (URLSession, HTTPCookieStorage) {
         let configuration = URLSessionConfiguration.ephemeral
         let cookieStorage = HTTPCookieStorage()
         configuration.httpCookieStorage = cookieStorage
@@ -42,94 +63,94 @@ public final class ArgoClient: ObservableObject {
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = 60
         configuration.waitsForConnectivity = false
-        
-        self.cookieStorage = cookieStorage
-        self.session = URLSession(
+
+        let session = URLSession(
             configuration: configuration,
             delegate: NoRedirectDelegate(),
             delegateQueue: nil
         )
-        
-        restorePersistedState()
-        
-        if token != nil, loginData != nil {
-            isReady = true
-            Task { [weak self] in
-                guard let self else { return }
-                try? await self.login()
-            }
-        }
+        return (session, cookieStorage)
     }
-    
+
+    func checkSession(_ expected: URLSession) throws {
+        guard session === expected else { throw CancellationError() }
+    }
+
     private func requireReady() throws {
         guard isReady else { throw ArgoError.notLoggedIn }
     }
     
     public func login() async throws {
+        let current = session
         isLoading = true
-        defer { isLoading = false }
+        defer { if session === current { isLoading = false } }
         
         do {
-            let hadToken = token != nil
             try await refreshToken()
-            try await loadSession(hadToken: hadToken)
+            try checkSession(current)
+            try await loadSession(hadToken: true)
         } catch {
-            if let argoError = error as? ArgoError, argoError.isAuthenticationFailure {
+            if session === current, let argoError = error as? ArgoError, argoError.isAuthenticationFailure {
                 resetSession()
             }
             throw error
         }
     }
     
+    private static func needsLaunchRefresh(lastUpdate: Date?, now: Date = Date()) -> Bool {
+        guard let lastUpdate else { return true }
+        let age = now.timeIntervalSince(lastUpdate)
+        return age < 0 || age >= 3600
+    }
+
     func loadSession(hadToken: Bool) async throws {
+        let current = session
         if loginData == nil {
             try await fetchLoginData()
+            try checkSession(current)
         }
         
         if hadToken, let profile {
             let lastUpdate = dashboard.map { argoFormatDate($0.dataAggiornamento) } ?? profile.anno.dataInizio
             let whatData = try await fetchWhat(lastUpdate: lastUpdate)
+            try checkSession(current)
             if whatData.forceLogin {
                 throw ArgoError.sessionExpired
             }
             if whatData.isModificato || whatData.differenzaSchede {
                 try await fetchProfilo()
+                try checkSession(current)
             }
             isReady = true
-            if whatData.mostraPallino || dashboard?.sharedDocuments == nil {
-                do {
-                    try await fetchDashboard()
-                } catch let error as ArgoError where error.isAuthenticationFailure {
-                    throw error
-                } catch { }
+            guard dashboard?.sharedDocuments == nil ||
+                    Self.needsLaunchRefresh(lastUpdate: dashboard?.dataAggiornamento) else { return }
+            try await fetchDashboard()
+            Task {
+                guard session === current else { return }
+                try? await aggiornaData()
             }
-            Task { try? await aggiornaData() }
             return
         }
-        
-        if profile == nil {
-            try await fetchProfilo()
-        }
-        
+
+        try await fetchProfilo()
+        try checkSession(current)
         isReady = true
-        
-        do {
-            try await fetchDashboard()
-        } catch let error as ArgoError where error.isAuthenticationFailure {
-            throw error
-        } catch { }
+        try await fetchDashboard()
     }
-    
+
     public func refreshDashboard() async throws {
+        let current = session
         do {
             try requireReady()
             try await refreshToken()
+            try checkSession(current)
             if loginData == nil {
                 try await fetchLoginData()
+                try checkSession(current)
             }
             try await fetchDashboard()
         } catch {
-            if let argoError = error as? ArgoError, argoError.isAuthenticationFailure {
+            if session === current, let argoError = error as? ArgoError, argoError.isAuthenticationFailure {
                 resetSession()
             }
             throw error
@@ -141,6 +162,7 @@ public final class ArgoClient: ObservableObject {
             throw ArgoError.notLoggedIn
         }
         
+        let current = session
         var remoteError: Error?
         do {
             try await rimuoviProfilo()
@@ -148,14 +170,19 @@ public final class ArgoClient: ObservableObject {
             remoteError = error
         }
         
-        resetSession()
-        
+        if session === current { resetSession() }
+
         if let remoteError {
             throw remoteError
         }
     }
     
     func resetSession() {
+        refreshTask?.cancel()
+        session.invalidateAndCancel()
+        (session, cookieStorage) = Self.makeSession()
+        isLoading = false
+        sessionError = nil
         clearPersistedState()
         token = nil
         loginData = nil
@@ -164,7 +191,6 @@ public final class ArgoClient: ObservableObject {
         openedNotices.removeAll()
         isReady = false
         pendingWebLogin = nil
-        cookieStorage.removeCookies(since: .distantPast)
         manualCookieJar.removeAll()
         refreshTask = nil
     }
@@ -174,16 +200,6 @@ public final class ArgoClient: ObservableObject {
         let response: DettagliProfiloResponse = try await apiRequest("dettaglioprofilo", method: "POST")
         guard response.success else { throw ArgoError.apiError(response.msg ?? "Errore") }
         return response.data
-    }
-    
-    public func getOrarioGiornaliero(date: Date = Date()) async throws -> [OraLezione] {
-        try requireReady()
-        let response: OrarioGiornalieroResponse = try await apiRequest(
-            "famiglia/orario-giorno",
-            jsonBody: ["datGiorno": argoFormatDate(date)]
-        )
-        guard response.success else { throw ArgoError.apiError(response.msg ?? "Errore") }
-        return response.data.dati.values.flatMap { $0 }
     }
     
     public func getLinkAllegato(uid: String) async throws -> String {
@@ -210,46 +226,5 @@ public final class ArgoClient: ObservableObject {
             throw ArgoError.apiError(response.msg ?? "Link all’allegato non disponibile.")
         }
         return link
-    }
-
-    public func getVotiScrutinio() async throws -> [PeriodoScrutinio]? {
-        try requireReady()
-        let response: VotiScrutinioResponse = try await apiRequest(
-            "famiglia/votiscrutinio",
-            jsonBody: [:] as [String: String]
-        )
-        guard response.success else { throw ArgoError.apiError(response.msg ?? "Errore") }
-        return response.data.votiScrutinio.first?.periodi
-    }
-    
-    public func getRicevimenti() async throws -> RicevimentiData {
-        try requireReady()
-        let response: RicevimentiResponse = try await apiRequest(
-            "ricevimento/load",
-            jsonBody: [:] as [String: String]
-        )
-        guard response.success else { throw ArgoError.apiError(response.msg ?? "Errore") }
-        return response.data
-    }
-    
-    public func getTasse(pkScheda: String? = nil) async throws -> [Tassa] {
-        try requireReady()
-        let pk = pkScheda ?? profile?.scheda.pk ?? ""
-        let response: TasseResponse = try await apiRequest(
-            "pagamenti/listatassealunni",
-            jsonBody: ["pkScheda": pk]
-        )
-        guard response.success else { throw ArgoError.apiError(response.msg ?? "Errore") }
-        return response.data
-    }
-    
-    public func getCurriculum(pkScheda: String? = nil) async throws -> [CurriculumEntry] {
-        try requireReady()
-        let response: CurriculumResponse = try await apiRequest(
-            "famiglia/curriculum-alunno",
-            method: "GET"
-        )
-        guard response.success else { throw ArgoError.apiError(response.msg ?? "Errore") }
-        return response.data.curriculum
     }
 }

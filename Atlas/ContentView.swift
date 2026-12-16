@@ -7,14 +7,12 @@
 
 import SwiftUI
 
-enum AppTab: Int, Hashable, CaseIterable, Identifiable {
+enum AppTab: Int, Hashable {
     case home
     case voti
     case registro
     case bacheca
     case profilo
-
-    var id: Int { rawValue }
 
     var title: String {
         switch self {

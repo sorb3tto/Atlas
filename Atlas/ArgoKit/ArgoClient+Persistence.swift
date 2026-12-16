@@ -82,11 +82,10 @@ extension ArgoClient {
             profile = snapshot.profile
             dashboard = snapshot.dashboard
             openedNotices = snapshot.openedNotices ?? []
-            isReady = snapshot.token != nil && snapshot.loginData != nil
+            isReady = token != nil && profile != nil
             isRestoringState = false
             
-            if url != stateFileURL {
-                persistState()
+            if url != stateFileURL, writeSnapshot(snapshot) {
                 try? FileManager.default.removeItem(at: url)
             }
             
@@ -134,7 +133,8 @@ extension ArgoClient {
         )
     }
     
-    private func writeSnapshot(_ snapshot: PersistedState) {
+    @discardableResult
+    private func writeSnapshot(_ snapshot: PersistedState) -> Bool {
         do {
             let data = try argoJSONEncoder.encode(snapshot)
             try data.write(
@@ -146,12 +146,18 @@ extension ArgoClient {
             var values = URLResourceValues()
             values.isExcludedFromBackup = true
             try? url.setResourceValues(values)
-        } catch { }
+            return true
+        } catch {
+            return false
+        }
     }
     
     func clearPersistedState() {
         persistTask?.cancel()
         persistTask = nil
         try? FileManager.default.removeItem(at: stateFileURL)
+        if let legacyURL = Self.legacyStateFileURL() {
+            try? FileManager.default.removeItem(at: legacyURL)
+        }
     }
 }
