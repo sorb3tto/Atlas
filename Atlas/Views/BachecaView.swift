@@ -11,26 +11,26 @@ import SwiftUI
 enum NoticeAttachment: Identifiable {
     case school(Allegato)
     case student(BachecaAlunnoItem)
-
+    
     var id: String {
         switch self {
         case .school(let file): file.pk
         case .student(let notice): notice.pk
         }
     }
-
+    
     var name: String {
         switch self {
         case .school(let file): file.nomeFile
         case .student(let notice): notice.nomeFile
         }
     }
-
+    
     var description: String? {
         if case .school(let file) = self { return file.descrizioneFile }
         return nil
     }
-
+    
     @MainActor
     func downloadURL(using client: ArgoClient) async throws -> URL {
         func webURL(_ link: String) -> URL? {
@@ -39,7 +39,7 @@ enum NoticeAttachment: Identifiable {
                   let host = url.host, !host.isEmpty else { return nil }
             return url
         }
-
+        
         switch self {
         case .school(let file):
             do {
@@ -58,7 +58,7 @@ enum NoticeAttachment: Identifiable {
 
 struct BachecaView: View {
     @EnvironmentObject var client: ArgoClient
-
+    
     struct CommunicationDisplayItem: Identifiable {
         let id: String
         let title: String
@@ -70,10 +70,10 @@ struct BachecaView: View {
         let accentColor: Color
         let attachments: [NoticeAttachment]
         let schoolNotice: BachecaItem?
-
+        
         var dateText: String { AtlasDate.shortDate(from: rawDate) }
     }
-
+    
     private func makeItems() -> [CommunicationDisplayItem] {
         let schoolItems = (client.dashboard?.bacheca ?? []).map { item in
             CommunicationDisplayItem(
@@ -108,43 +108,43 @@ struct BachecaView: View {
             return $0.sortDate > $1.sortDate
         }
     }
-
+    
     private func countUnread(in items: [CommunicationDisplayItem]) -> Int {
         items.reduce(into: 0) { count, item in
             if item.isUnread { count += 1 }
         }
     }
-
+    
     private func countAttachments(in items: [CommunicationDisplayItem]) -> Int {
         items.reduce(into: 0) { $0 += $1.attachments.count }
     }
-
+    
     private func filterItems(from items: [CommunicationDisplayItem]) -> [CommunicationDisplayItem] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-
+        
         return items.filter { item in
             let matchesUnread = !onlyUnread || item.isUnread
             guard matchesUnread else { return false }
-
+            
             guard !query.isEmpty else { return true }
             return item.title.localizedCaseInsensitiveContains(query)
-                || item.subtitle.localizedCaseInsensitiveContains(query)
-                || item.message.localizedCaseInsensitiveContains(query)
+            || item.subtitle.localizedCaseInsensitiveContains(query)
+            || item.message.localizedCaseInsensitiveContains(query)
         }
     }
-
+    
     @State private var selectedItem: CommunicationDisplayItem? = nil
     @State private var searchText = ""
     @State private var onlyUnread = false
     @State private var errorMessage: String?
     @State private var cachedItems: [CommunicationDisplayItem]?
-
+    
     var body: some View {
         let items = cachedItems ?? makeItems()
         let unreadCount = countUnread(in: items)
         let attachmentsCount = countAttachments(in: items)
         let filteredItems = filterItems(from: items)
-
+        
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
@@ -186,7 +186,7 @@ struct BachecaView: View {
                             .frame(minHeight: 44)
                             .accessibilityElement(children: .combine)
                             .accessibilityAddTraits(.isHeader)
-
+                            
                             AtlasRowGroup(items: filteredItems, id: \.id) { item in
                                 Button { selectedItem = item } label: {
                                     CommunicationCard(
@@ -266,7 +266,7 @@ struct BachecaView: View {
             }
         }
     }
-
+    
     private var filteredEmptyState: some View {
         ContentUnavailableView {
             Label("Nessun risultato", systemImage: "magnifyingglass")
@@ -287,7 +287,7 @@ struct BachecaView: View {
         .frame(maxWidth: .infinity)
         .padding(.top, 30)
     }
-
+    
     private func reload() async {
         do {
             try await client.refreshDashboard()
@@ -305,16 +305,16 @@ struct CommunicationDetailView: View {
     let attachments: [NoticeAttachment]
     var accentColor: Color = AtlasTheme.accent
     var schoolNotice: BachecaItem? = nil
-
+    
     @EnvironmentObject var client: ArgoClient
     @Environment(\.dismiss) private var dismiss
-
+    
     @State private var loadingAttachment: NoticeAttachment?
     @State private var previewURL: URL?
     @State private var sharedFile: URL?
     @State private var showingShareSheet = false
     @State private var errorMessage: String?
-
+    
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -333,12 +333,12 @@ struct CommunicationDetailView: View {
                         }
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-
+                        
                         Text(title)
                             .font(.title2.bold())
                             .accessibilityAddTraits(.isHeader)
                     }
-
+                    
                     if !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Text(message)
                             .font(.body)
@@ -346,7 +346,7 @@ struct CommunicationDetailView: View {
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-
+                    
                     if let notice = schoolNotice {
                         if notice.pvRichiesta && !notice.isPresaVisione {
                             Label("Presa visione richiesta. Conferma su Argo.", systemImage: "signature")
@@ -360,7 +360,7 @@ struct CommunicationDetailView: View {
                             }
                         }
                     }
-
+                    
                     if !attachments.isEmpty {
                         attachmentList
                     }
@@ -406,22 +406,16 @@ struct CommunicationDetailView: View {
             .errorAlert($errorMessage, title: "Allegato non disponibile")
         }
     }
-
+    
     private var category: some View {
         Text(subtitle)
             .fontWeight(.semibold)
             .foregroundStyle(accentColor)
     }
-
+    
     private var attachmentList: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Divider()
-            Label("Allegati (\(attachments.count))", systemImage: "paperclip")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.top, 18)
-                .padding(.bottom, 4)
-
+            Divider()            
             ForEach(attachments) { attachment in
                 if attachment.id != attachments.first?.id {
                     Divider()
@@ -466,7 +460,7 @@ struct CommunicationDetailView: View {
             }
         }
     }
-
+    
     private func openAttachment(_ attachment: NoticeAttachment) async throws {
         let url = try await attachment.downloadURL(using: client)
         try Task.checkCancellation()
@@ -477,7 +471,7 @@ struct CommunicationDetailView: View {
               http.mimeType != "text/html", http.mimeType != "application/json" else {
             throw ArgoError.invalidResponse("Impossibile scaricare l’allegato. Riprova più tardi.")
         }
-
+        
         let files = FileManager.default
         let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let name = (attachment.name as NSString).lastPathComponent
@@ -503,10 +497,10 @@ struct CommunicationDetailView: View {
 
 private struct AttachmentShareSheet: UIViewControllerRepresentable {
     let file: URL
-
+    
     func makeUIViewController(context: Context) -> UIActivityViewController {
         UIActivityViewController(activityItems: [file], applicationActivities: nil)
     }
-
+    
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

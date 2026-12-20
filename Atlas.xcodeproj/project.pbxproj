@@ -142,12 +142,12 @@
 				1317B37A2FB222AD006D8416 /* VotiView.swift */,
 				1317B3722FB220A7006D8416 /* LoginView.swift */,
 				1317B3762FB22162006D8416 /* ProfileView.swift */,
-				1317B3782FB2217C006D8416 /* RegistroView.swift */,
-				1384B3732FB4AF7000C8B575 /* BachecaView.swift */,
-				1317B3742FB22150006D8416 /* DashboardView.swift */,
-				ACAB00022FB22150006D8416 /* MonthlyTrend.swift */,
-				ACAB00012FB22150006D8416 /* SchoolAgenda.swift */,
 				ACAB00002FB22150006D8416 /* SchoolViews.swift */,
+				1317B3782FB2217C006D8416 /* RegistroView.swift */,
+				ACAB00022FB22150006D8416 /* MonthlyTrend.swift */,
+				1384B3732FB4AF7000C8B575 /* BachecaView.swift */,
+				ACAB00012FB22150006D8416 /* SchoolAgenda.swift */,
+				1317B3742FB22150006D8416 /* DashboardView.swift */,
 				C0FFEE012FB9000000A00001 /* ArgoWebAuthView.swift */,
 			);
 			path = Views;

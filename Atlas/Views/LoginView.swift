@@ -55,6 +55,9 @@ struct LoginView: View {
                                 .font(.footnote)
                                 .foregroundStyle(.red)
                         }
+                        
+                        Spacer()
+                        
                         Label("Le credenziali sono visibili solo ad Argo.", systemImage: "lock")
                             .font(.footnote)
                             .foregroundStyle(.secondary)

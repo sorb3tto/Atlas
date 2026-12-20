@@ -3,7 +3,7 @@ import SwiftUI
 struct AgendaRow: View {
     let item: SchoolAgenda.Item
     var preview = false
-
+    
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: item.isReminder ? "bell.fill" : "backpack.fill")
@@ -35,7 +35,7 @@ struct AgendaView: View {
     @State private var past = false
     @State private var query = ""
     @State private var remindersOnly = false
-
+    
     var body: some View {
         let today = Calendar.current.startOfDay(for: Date())
         let days = agenda.dates.filter { ($0 < today) == past }
@@ -55,7 +55,7 @@ struct AgendaView: View {
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
-
+                
                 if groups.isEmpty {
                     ContentUnavailableView("Nessun impegno", systemImage: "calendar.badge.checkmark")
                         .listRowBackground(Color.clear)
@@ -90,7 +90,7 @@ struct AgendaView: View {
 
 struct AttendanceView: View {
     let data: DashboardDati
-
+    
     private func title(_ event: AppelloEntry) -> String {
         if let text = event.descrizione, !text.isEmpty { return text }
         switch event.codEvento {
@@ -100,7 +100,7 @@ struct AttendanceView: View {
         default: return "Evento \(event.codEvento)"
         }
     }
-
+    
     var body: some View {
         List {
             Section("Appello · \(data.appello.count)") {
@@ -152,7 +152,7 @@ struct AttendanceView: View {
 struct ClassDirectory: View {
     let data: DashboardDati
     @State private var query = ""
-
+    
     var body: some View {
         let teachers = data.listaDocentiClasse.filter {
             query.isEmpty || ([$0.desCognome, $0.desNome] + $0.materie).joined(separator: " ").localizedCaseInsensitiveContains(query)
@@ -198,7 +198,7 @@ struct ClassDirectory: View {
 struct SharedFilesView: View {
     let documents: [SharedDocument]
     @State private var query = ""
-
+    
     var body: some View {
         let results = documents.filter {
             query.isEmpty || [$0.file, $0.cartella, $0.messaggio, $0.docente?.desCognome, $0.docente?.desNome]
@@ -237,11 +237,11 @@ struct AgendaWeek: View {
     @Namespace private var daySelection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
-
+    
     private func day(_ index: Int) -> Date {
         Calendar.current.date(byAdding: .day, value: index, to: today) ?? today
     }
-
+    
     var body: some View {
         let items = agenda.days[day(offset)] ?? []
         VStack(alignment: .leading, spacing: 6) {
@@ -255,7 +255,7 @@ struct AgendaWeek: View {
             .buttonStyle(.plain)
             .accessibilityAddTraits(.isHeader)
             .accessibilityHint("Mostra tutti gli impegni e l’archivio")
-
+            
             VStack(spacing: 10) {
                 ViewThatFits(in: .horizontal) {
                     days
@@ -290,7 +290,7 @@ struct AgendaWeek: View {
         .sensoryFeedback(.selection, trigger: offset)
         .onChange(of: today) { _, _ in offset = 0 }
     }
-
+    
     private var days: some View {
         HStack(spacing: 0) {
             ForEach(0..<7, id: \.self) { index in
