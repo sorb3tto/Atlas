@@ -1,13 +1,12 @@
-# Atlas 2.0.0 (WIP)
+# Atlas 2.0.0
+
+[![Platform](https://img.shields.io/badge/iOS-17.0%2B-black?logo=apple)](https://github.com/sorb3tto/Atlas)
+[![Category](https://img.shields.io/badge/category-education-FFA500)](https://github.com/sorb3tto/Atlas)
+[![License](https://img.shields.io/badge/license-GPLv3-blue)](./LICENSE)
 
 Nato come capolavoro per l'anno scolastico 2025/2026, Atlas è un client non ufficiale di Argo didUp che permette di visualizzare i propri dati in uno spazio dedicato allo studente.
 
 Questa versione include fix aggiuntivi.
-
-## Requisiti
-
-- iOS 17 o successivo
-- Xcode 15 o successivo
 
 ## License
 
