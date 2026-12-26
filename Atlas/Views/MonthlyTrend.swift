@@ -2,6 +2,8 @@ import Charts
 import SwiftUI
 
 struct MonthlyTrend: View {
+    static let labels = ["Gen", "Feb", "Mar", "Apr", "Mag", "Giu", "Lug", "Ago", "Set", "Ott", "Nov", "Dic"]
+
     private struct Month: Identifiable {
         let id: Int
         let label: String
@@ -12,10 +14,9 @@ struct MonthlyTrend: View {
     @State private var selected: String?
 
     init(values: [String: Double]) {
-        let labels = ["Gen", "Feb", "Mar", "Apr", "Mag", "Giu", "Lug", "Ago", "Set", "Ott", "Nov", "Dic"]
         months = values.compactMap { key, average -> Month? in
             guard let month = Int(key), (1...12).contains(month), average > 0 else { return nil }
-            return Month(id: (month + 3) % 12, label: labels[month - 1], average: average)
+            return Month(id: (month + 3) % 12, label: Self.labels[month - 1], average: average)
         }.sorted { $0.id < $1.id }
     }
 

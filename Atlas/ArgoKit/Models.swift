@@ -383,6 +383,15 @@ public struct Voto: Codable, Identifiable, PKIdentifiable {
     public let desMateria:      String
     public let desCommento:     String
     
+    // Keep Argo's original valore intact for persistence.
+    public var numericGrade: Double {
+        let code = codCodice.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let sign = code.last, sign == "+" || sign == "-" || sign == "−",
+              let mark = Int(code.dropLast().trimmingCharacters(in: .whitespaces)),
+              (1...10).contains(mark) else { return valore }
+        return Double(mark) + (sign == "+" ? 0.15 : -0.15)
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         pk = try container.decode(String.self, forKey: .pk)
@@ -440,6 +449,8 @@ public struct Compito: Codable {
 }
 
 public struct AppelloEntry: Codable, Identifiable, PKIdentifiable {
+    var needsJustification: Bool { daGiustificare && giustificata != "S" }
+
     public var id: String { pk }
     public let pk:                     String
     public let datEvento:              String

@@ -2,23 +2,57 @@ import SwiftUI
 
 struct AgendaRow: View {
     let item: SchoolAgenda.Item
-    var preview = false
-    
+    var openAgenda: (() -> Void)? = nil
+    @EnvironmentObject private var client: ArgoClient
+
+    private var done: Bool { client.completedHomework.contains(item.id) }
+
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: item.isReminder ? "bell.fill" : "backpack.fill")
-                .foregroundStyle(item.isReminder ? Color.purple : Color.orange)
-                .frame(width: 24)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(item.title).font(.headline)
-                if let time = item.time, !time.isEmpty {
-                    Text(time).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+        HStack(alignment: .top, spacing: 4) {
+            if item.isReminder {
+                Image(systemName: "bell.fill")
+                    .foregroundStyle(.purple)
+                    .frame(width: 44, height: 44)
+                    .accessibilityHidden(true)
+            } else {
+                Button {
+                    if done {
+                        client.completedHomework.remove(item.id)
+                    } else {
+                        client.completedHomework.insert(item.id)
+                    }
+                } label: {
+                    Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                        .font(.title2)
+                        .foregroundStyle(done ? Color.green : Color.orange)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
-                Text(item.text).font(.subheadline).lineLimit(preview ? 3 : nil)
-                if !preview && !item.teacher.isEmpty {
-                    Text(item.teacher).font(.footnote).foregroundStyle(.secondary)
-                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(item.title), \(item.text)")
+                .accessibilityValue(done ? "Completato" : "Da fare")
+                .accessibilityHint(done ? "Segna come da fare" : "Segna come completato")
+                .sensoryFeedback(.selection, trigger: done)
+            }
+            if let openAgenda {
+                Button(action: openAgenda) { details }
+                    .buttonStyle(.pressableCard)
+                    .copyMenu(item.text)
+            } else {
+                details.textSelection(.enabled)
+            }
+        }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(item.title).font(.headline)
+            if let time = item.time, !time.isEmpty {
+                Text(time).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            Text(item.text).font(.subheadline).strikethrough(done).lineLimit(openAgenda == nil ? nil : 3)
+            if openAgenda == nil && !item.teacher.isEmpty {
+                Text(item.teacher).font(.footnote).foregroundStyle(.secondary)
             }
         }
         .multilineTextAlignment(.leading)
@@ -57,13 +91,22 @@ struct AgendaView: View {
                 .listRowInsets(EdgeInsets())
                 
                 if groups.isEmpty {
-                    ContentUnavailableView("Nessun impegno", systemImage: "calendar.badge.checkmark")
-                        .listRowBackground(Color.clear)
+                    Group {
+                        if !query.isEmpty {
+                            ContentUnavailableView.search(text: query)
+                        } else if remindersOnly {
+                            ContentUnavailableView("Nessun promemoria", systemImage: "bell.slash",
+                                                   description: Text("Tocca la campanella per vedere anche i compiti."))
+                        } else {
+                            ContentUnavailableView("Nessun impegno", systemImage: "calendar.badge.checkmark")
+                        }
+                    }
+                    .listRowBackground(Color.clear)
                 }
                 ForEach(groups, id: \.0) { day, rows in
                     Section(AtlasDate.italianLongDay(from: AtlasDate.dayKey(from: day))) {
                         ForEach(rows) { item in
-                            AgendaRow(item: item).textSelection(.enabled)
+                            AgendaRow(item: item)
                         }
                     }
                     .id(day)
@@ -89,6 +132,7 @@ struct AgendaView: View {
 }
 
 struct AttendanceView: View {
+    @State private var showAll = false
     let data: DashboardDati
     
     private func title(_ event: AppelloEntry) -> String {
@@ -102,9 +146,21 @@ struct AttendanceView: View {
     }
     
     var body: some View {
+        let pending = data.appello.filter(\.needsJustification)
+        let filtered = !pending.isEmpty && !showAll
+        let entries = filtered ? pending : data.appello
         List {
-            Section("Appello · \(data.appello.count)") {
-                ForEach(data.appello.sorted { $0.data > $1.data }) { event in
+            if !pending.isEmpty {
+                Picker("Presenze", selection: $showAll) {
+                    Text("Da giustificare").tag(false)
+                    Text("Tutte").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            }
+            Section("Appello · \(entries.count)") {
+                ForEach(entries.sorted { $0.data > $1.data }) { event in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(title(event)).font(.headline)
                         Text(AtlasDate.italianLongDay(from: event.data))
@@ -113,7 +169,7 @@ struct AttendanceView: View {
                             if !event.dataGiustificazione.isEmpty {
                                 Text(AtlasDate.shortDate(from: event.dataGiustificazione))
                             }
-                        } else if event.daGiustificare {
+                        } else if event.needsJustification {
                             Label("Da giustificare", systemImage: "clock.fill").foregroundStyle(.orange)
                         }
                         if !event.nota.isEmpty { Text(event.nota) }
@@ -124,7 +180,7 @@ struct AttendanceView: View {
                     .padding(.vertical, 6)
                 }
             }
-            if !data.fuoriClasse.isEmpty {
+            if !filtered && !data.fuoriClasse.isEmpty {
                 Section("Fuori classe · \(data.fuoriClasse.count)") {
                     ForEach(data.fuoriClasse.sorted { $0.data > $1.data }, id: \.pk) { event in
                         VStack(alignment: .leading, spacing: 5) {
@@ -233,7 +289,12 @@ struct AgendaWeek: View {
     let agenda: SchoolAgenda
     let today: Date
     let openAgenda: (Date) -> Void
-    @State private var offset = 0
+    @EnvironmentObject private var client: ArgoClient
+    @State private var selectedOffset: Int?
+
+    private var offset: Int {
+        selectedOffset ?? (0..<7).first { agenda.days[day($0)] != nil } ?? 0
+    }
     @Namespace private var daySelection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -243,23 +304,24 @@ struct AgendaWeek: View {
     }
     
     var body: some View {
-        let items = agenda.days[day(offset)] ?? []
+        let date = day(offset)
+        let items = agenda.days[date] ?? []
+        let total = items.filter { !$0.isReminder }.count
+        let remaining = agenda.remainingHomework(on: date, completed: client.completedHomework)
+        let heading = offset == 0 ? "Oggi" : offset == 1 ? "Domani" :
+            date.formatted(.dateTime.locale(Locale(identifier: "it_IT")).weekday(.wide).day().month(.abbreviated)).capitalized
         VStack(alignment: .leading, spacing: 6) {
-            Button(action: { openAgenda(day(offset)) }) {
-                HStack(spacing: 6) {
-                    Text("Agenda").font(.title2.bold())
-                    Image(systemName: "chevron.right").font(.headline).foregroundStyle(.tertiary)
-                }
-                .frame(minHeight: 44)
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityHint("Mostra tutti gli impegni e l’archivio")
-            
+            SectionLink(title: "La tua settimana") { openAgenda(day(offset)) }
+
             VStack(spacing: 10) {
                 ViewThatFits(in: .horizontal) {
                     days
-                    ScrollView(.horizontal, showsIndicators: false) { days }
+                    ScrollViewReader { reader in
+                        ScrollView(.horizontal, showsIndicators: false) { days }
+                            .onChange(of: offset, initial: true) { _, selected in
+                                reader.scrollTo(selected, anchor: .center)
+                            }
+                    }
                 }
                 Divider()
                 if items.isEmpty {
@@ -268,11 +330,30 @@ struct AgendaWeek: View {
                         .font(.subheadline)
                         .padding(.vertical, 12)
                 } else {
-                    ForEach(items.prefix(3)) { item in
-                        Button(action: { openAgenda(day(offset)) }) {
-                            AgendaRow(item: item, preview: true)
+                    let layout = typeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                        : AnyLayout(HStackLayout())
+                    layout {
+                        Text(heading).font(.headline)
+                        if !typeSize.isAccessibilitySize { Spacer() }
+                        if total > 0 {
+                            Label("\(total - remaining) di \(total)", systemImage: remaining == 0 ? "checkmark.circle.fill" : "checklist")
+                                .font(.subheadline.weight(.medium).monospacedDigit())
+                                .foregroundStyle(remaining == 0 ? Color.green : .secondary)
+                                .accessibilityLabel("\(total - remaining) compiti completati su \(total)")
                         }
-                        .buttonStyle(.pressableCard)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 6)
+                    if total > 0 {
+                        ProgressView(value: Double(total - remaining), total: Double(total))
+                            .tint(remaining == 0 ? Color.green : AtlasTheme.accent)
+                            .padding(.horizontal, 6)
+                            .accessibilityHidden(true)
+                            .animation(reduceMotion ? nil : .snappy, value: remaining)
+                    }
+                    ForEach(items.prefix(3)) { item in
+                        AgendaRow(item: item) { openAgenda(day(offset)) }
                         if item.id != items.prefix(3).last?.id { Divider().padding(.leading, 36) }
                     }
                     if items.count > 3 {
@@ -288,7 +369,7 @@ struct AgendaWeek: View {
         }
         .animation(reduceMotion ? nil : .snappy(duration: 0.26), value: offset)
         .sensoryFeedback(.selection, trigger: offset)
-        .onChange(of: today) { _, _ in offset = 0 }
+        .onChange(of: today) { _, _ in selectedOffset = nil }
     }
     
     private var days: some View {
@@ -297,43 +378,41 @@ struct AgendaWeek: View {
                 let date = day(index)
                 let events = agenda.days[date] ?? []
                 let active = index == offset
-                Button { offset = index } label: {
-                    VStack(spacing: 5) {
+                Button { selectedOffset = index } label: {
+                    VStack(spacing: 6) {
                         Text(date.formatted(.dateTime.locale(Locale(identifier: "it_IT")).weekday(.abbreviated)))
                             .font(.caption.weight(.medium))
-                            .foregroundStyle(active ? Color.accentColor : .secondary)
+                            .foregroundStyle(active ? Color.white : .secondary)
                         Text(date, format: .dateTime.day())
                             .font(.headline.monospacedDigit())
-                            .padding(7)
-                            .frame(minWidth: 36, minHeight: 36)
                             .foregroundStyle(active ? Color.white : .primary)
-                            .background {
-                                if active {
-                                    Color.clear
-                                        .aspectRatio(1, contentMode: .fit)
-                                        .atlasGlass(in: Circle(), tint: AtlasTheme.accent,
-                                                    interactive: true, fallback: AtlasTheme.accent)
-                                        .matchedGeometryEffect(id: "selectedDay", in: daySelection)
-                                }
-                            }
                         HStack(spacing: 3) {
                             if events.contains(where: { !$0.isReminder }) {
-                                Circle().fill(.orange).frame(width: 5, height: 5)
+                                let complete = agenda.remainingHomework(on: date, completed: client.completedHomework) == 0
+                                Circle().fill(active ? Color.white : (complete ? .green : .orange)).frame(width: 5, height: 5)
                             }
                             if events.contains(where: { $0.isReminder }) {
-                                Circle().fill(.purple).frame(width: 5, height: 5)
+                                Circle().fill(active ? Color.white : .purple).frame(width: 5, height: 5)
                             }
                         }
                         .frame(height: 5)
                     }
                     .fixedSize()
                     .frame(minWidth: typeSize.isAccessibilitySize ? 80 : 44, maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background {
+                        if active {
+                            Capsule().fill(AtlasTheme.accent.gradient)
+                                .matchedGeometryEffect(id: "selectedDay", in: daySelection)
+                        }
+                    }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(AtlasDate.italianLongDay(from: AtlasDate.dayKey(from: date)))
                 .accessibilityValue("\(events.count) impegni")
                 .accessibilityAddTraits(active ? .isSelected : [])
+                .id(index)
             }
         }
     }

@@ -56,25 +56,22 @@ enum NoticeAttachment: Identifiable {
     }
 }
 
-struct BachecaView: View {
-    @EnvironmentObject var client: ArgoClient
-    
-    struct CommunicationDisplayItem: Identifiable {
-        let id: String
-        let title: String
-        let subtitle: String
-        let message: String
-        let rawDate: String
-        let sortDate: Date
-        let isUnread: Bool
-        let accentColor: Color
-        let attachments: [NoticeAttachment]
-        let schoolNotice: BachecaItem?
-        
-        var dateText: String { AtlasDate.shortDate(from: rawDate) }
-    }
-    
-    private func makeItems() -> [CommunicationDisplayItem] {
+struct CommunicationDisplayItem: Identifiable {
+    let id: String
+    let title: String
+    let subtitle: String
+    let message: String
+    let rawDate: String
+    let sortDate: Date
+    let isUnread: Bool
+    let accentColor: Color
+    let attachments: [NoticeAttachment]
+    let schoolNotice: BachecaItem?
+
+    var dateText: String { AtlasDate.shortDate(from: rawDate) }
+
+    @MainActor
+    static func feed(for client: ArgoClient) -> [Self] {
         let schoolItems = (client.dashboard?.bacheca ?? []).map { item in
             CommunicationDisplayItem(
                 id: "bacheca-\(item.pk)",
@@ -108,7 +105,28 @@ struct BachecaView: View {
             return $0.sortDate > $1.sortDate
         }
     }
+
+    var card: some View {
+        CommunicationCard(title: title, subtitle: subtitle, message: message, rawDate: rawDate,
+                          unread: isUnread, accentColor: accentColor, attachmentCount: attachments.count)
+    }
+
+    @MainActor
+    func detail(using client: ArgoClient) -> some View {
+        CommunicationDetailView(title: title, subtitle: subtitle, dateText: dateText, message: message,
+                                attachments: attachments, accentColor: accentColor, schoolNotice: schoolNotice)
+            .onAppear { client.openedNotices.insert(id) }
+            .environmentObject(client)
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+    }
+}
+
+struct BachecaView: View {
+    @EnvironmentObject var client: ArgoClient
     
+    let items: [CommunicationDisplayItem]
+
     private func countUnread(in items: [CommunicationDisplayItem]) -> Int {
         items.reduce(into: 0) { count, item in
             if item.isUnread { count += 1 }
@@ -137,10 +155,8 @@ struct BachecaView: View {
     @State private var searchText = ""
     @State private var onlyUnread = false
     @State private var errorMessage: String?
-    @State private var cachedItems: [CommunicationDisplayItem]?
-    
+
     var body: some View {
-        let items = cachedItems ?? makeItems()
         let unreadCount = countUnread(in: items)
         let attachmentsCount = countAttachments(in: items)
         let filteredItems = filterItems(from: items)
@@ -189,17 +205,10 @@ struct BachecaView: View {
                             
                             AtlasRowGroup(items: filteredItems, id: \.id) { item in
                                 Button { selectedItem = item } label: {
-                                    CommunicationCard(
-                                        title: item.title,
-                                        subtitle: item.subtitle,
-                                        message: item.message,
-                                        rawDate: item.rawDate,
-                                        unread: item.isUnread,
-                                        accentColor: item.accentColor,
-                                        attachmentCount: item.attachments.count
-                                    )
+                                    item.card
                                 }
                                 .buttonStyle(.pressableCard)
+                                .copyMenu(item.message.isEmpty ? item.title : item.message)
                             }
                         }
                         Text("Allegati totali: \(attachmentsCount)")
@@ -233,15 +242,6 @@ struct BachecaView: View {
                 }
             }
             .sensoryFeedback(.selection, trigger: onlyUnread)
-            .onAppear {
-                cachedItems = items
-            }
-            .onChange(of: client.openedNotices) { _, _ in
-                cachedItems = makeItems()
-            }
-            .onChange(of: client.dashboard?.dataAggiornamento) { _, _ in
-                cachedItems = makeItems()
-            }
             .searchable(
                 text: $searchText,
                 placement: .navigationBarDrawer(displayMode: .automatic),
@@ -250,19 +250,7 @@ struct BachecaView: View {
             .sensoryFeedback(.selection, trigger: selectedItem?.id)
             .errorAlert($errorMessage, title: "Aggiornamento non riuscito")
             .sheet(item: $selectedItem) { item in
-                CommunicationDetailView(
-                    title: item.title,
-                    subtitle: item.subtitle,
-                    dateText: item.dateText,
-                    message: item.message,
-                    attachments: item.attachments,
-                    accentColor: item.accentColor,
-                    schoolNotice: item.schoolNotice
-                )
-                .onAppear { client.openedNotices.insert(item.id) }
-                .environmentObject(client)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                item.detail(using: client)
             }
         }
     }

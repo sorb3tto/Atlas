@@ -107,15 +107,6 @@ struct RegistroView: View {
                 cachedEntries = sortedEntries()
             }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if let data = client.dashboard {
-                        NavigationLink {
-                            AttendanceView(data: data)
-                        } label: {
-                            Label("Presenze", systemImage: "person.badge.clock")
-                        }
-                    }
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(action: { showFilters = true }) {
                         Image(systemName: hasActiveFilters ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")

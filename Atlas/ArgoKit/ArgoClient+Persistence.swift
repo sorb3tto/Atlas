@@ -14,6 +14,7 @@ extension ArgoClient {
         let profile: Profilo?
         let dashboard: DashboardDati?
         let openedNotices: Set<String>?
+        let completedHomework: Set<String>?
         
         var hasContent: Bool {
             token != nil || loginData != nil || profile != nil || dashboard != nil
@@ -82,6 +83,7 @@ extension ArgoClient {
             profile = snapshot.profile
             dashboard = snapshot.dashboard
             openedNotices = snapshot.openedNotices ?? []
+            completedHomework = snapshot.completedHomework ?? []
             isReady = token != nil && profile != nil
             isRestoringState = false
             
@@ -129,7 +131,8 @@ extension ArgoClient {
             loginData: loginData,
             profile: profile,
             dashboard: dashboard,
-            openedNotices: openedNotices
+            openedNotices: openedNotices,
+            completedHomework: completedHomework
         )
     }
     

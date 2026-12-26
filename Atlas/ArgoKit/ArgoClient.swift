@@ -15,9 +15,11 @@ public final class ArgoClient: ObservableObject {
     @Published public var profile: Profilo? { didSet { persistState() } }
     @Published public var dashboard: DashboardDati? { didSet { persistState() } }
     @Published var openedNotices: Set<String> = [] { didSet { persistState() } }
+    @Published var completedHomework: Set<String> = [] { didSet { persistState() } }
     @Published public var isReady = false
     @Published public var isLoading = false
     
+    @Published private(set) var showingSavedData = false
     @Published var sessionError: String?
 
     public let version: String
@@ -89,7 +91,9 @@ public final class ArgoClient: ObservableObject {
             try await refreshToken()
             try checkSession(current)
             try await loadSession(hadToken: true)
+            showingSavedData = false
         } catch {
+            if session === current, dashboard != nil, !(error is CancellationError) { showingSavedData = true }
             if session === current, let argoError = error as? ArgoError, argoError.isAuthenticationFailure {
                 resetSession()
             }
@@ -149,7 +153,9 @@ public final class ArgoClient: ObservableObject {
                 try checkSession(current)
             }
             try await fetchDashboard()
+            showingSavedData = false
         } catch {
+            if session === current, dashboard != nil, !(error is CancellationError) { showingSavedData = true }
             if session === current, let argoError = error as? ArgoError, argoError.isAuthenticationFailure {
                 resetSession()
             }
@@ -183,12 +189,14 @@ public final class ArgoClient: ObservableObject {
         (session, cookieStorage) = Self.makeSession()
         isLoading = false
         sessionError = nil
+        showingSavedData = false
         clearPersistedState()
         token = nil
         loginData = nil
         profile = nil
         dashboard = nil
         openedNotices.removeAll()
+        completedHomework.removeAll()
         isReady = false
         pendingWebLogin = nil
         manualCookieJar.removeAll()

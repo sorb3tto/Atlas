@@ -14,12 +14,20 @@ struct SchoolAgenda {
     let days: [Date: [Item]]
     let dates: [Date]
     
+    func remainingHomework(on date: Date, completed: Set<String>) -> Int {
+        (days[date] ?? []).filter { !$0.isReminder && !completed.contains($0.id) }.count
+    }
+
     init(entries: [RegistroEntry], reminders: [Promemoria], calendar: Calendar = .current) {
         var items: [Item] = []
         for entry in entries {
-            for (index, task) in entry.compiti.enumerated() {
+            var occurrences: [String: Int] = [:]
+            for task in entry.compiti {
                 guard let date = AtlasDate.parseSchoolDate(task.dataConsegna) else { continue }
-                items.append(Item(id: "task-\(entry.pk)-\(index)", date: date, title: entry.materia, teacher: entry.docente, text: task.compito, time: nil))
+                let key = "task-\(entry.pk)-\(task.dataConsegna)-\(task.compito)"
+                let occurrence = occurrences[key, default: 0]
+                occurrences[key] = occurrence + 1
+                items.append(Item(id: "\(key)-\(occurrence)", date: date, title: entry.materia, teacher: entry.docente, text: task.compito, time: nil))
             }
         }
         for reminder in reminders {

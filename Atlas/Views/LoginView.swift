@@ -15,26 +15,30 @@ private struct WebLoginRequest: Identifiable {
 
 struct LoginView: View {
     @EnvironmentObject var client: ArgoClient
-
+    
     @State private var webLogin: WebLoginRequest?
     @State private var isWebLoading = true
     @State private var errorMsg: String?
     @State private var errorFeedback = 0
-
+    
     var body: some View {
         NavigationStack {
             GeometryReader { bounds in
                 ScrollView {
                     VStack(spacing: 18) {
-                        Image(systemName: "graduationcap.fill")
-                            .font(.system(size: 56))
-                            .foregroundStyle(.tint)
-                            .accessibilityHidden(true)
-                        Text("Atlas")
-                            .font(.largeTitle.bold())
+                        Spacer()
+                        
+                        HStack {
+                            Image(systemName: "graduationcap.fill")
+                                .font(.system(size: 36))
+                                .foregroundStyle(.tint)
+                                .accessibilityHidden(true)
+                            Text("Atlas")
+                                .font(.largeTitle.bold())
+                        }
                         Text("Accedi al registro elettronico con le tue credenziali Argo o con SPID.")
                             .foregroundStyle(.secondary)
-
+                        
                         Button(action: startWebLogin) {
                             ZStack {
                                 Text("Accedi con Argo")
@@ -47,9 +51,8 @@ struct LoginView: View {
                         .atlasPrimaryAction()
                         .controlSize(.large)
                         .disabled(client.isLoading)
-                        .padding(.top, 16)
                         .accessibilityHint("Apre la pagina di accesso ufficiale di Argo")
-
+                        
                         if let errorMsg {
                             Text(errorMsg)
                                 .font(.footnote)
@@ -80,10 +83,10 @@ struct LoginView: View {
             .sensoryFeedback(.error, trigger: errorFeedback)
         }
     }
-
+    
     private func startWebLogin() {
         errorMsg = nil
-
+        
         do {
             isWebLoading = true
             webLogin = WebLoginRequest(url: try client.beginWebLogin())
@@ -92,10 +95,10 @@ struct LoginView: View {
             errorFeedback += 1
         }
     }
-
+    
     private func handleCallback(_ url: URL) {
         webLogin = nil
-
+        
         Task {
             do {
                 try await client.completeWebLogin(callbackURL: url)
@@ -105,7 +108,7 @@ struct LoginView: View {
             }
         }
     }
-
+    
     private func webLoginSheet(_ request: WebLoginRequest) -> some View {
         NavigationStack {
             ArgoWebAuthView(

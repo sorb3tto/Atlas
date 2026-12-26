@@ -46,15 +46,11 @@ struct ContentView: View {
         )
     }
 
-    private var unreadCount: Int {
-        guard let data = client.dashboard else { return 0 }
-        return data.bacheca.filter { !$0.isPresaVisione && !client.openedNotices.contains("bacheca-\($0.pk)") }.count
-            + data.bachecaAlunno.filter { !$0.isPresaVisione && !client.openedNotices.contains("bacheca-alunno-\($0.pk)") }.count
-    }
+    @State private var notices: [CommunicationDisplayItem] = []
 
     var body: some View {
         TabView(selection: selectedTab) {
-            DashboardView(selectedTab: selectedTab)
+            DashboardView(selectedTab: selectedTab, notices: notices)
                 .tabItem {
                     Label(AppTab.home.title, systemImage: AppTab.home.symbol)
                 }
@@ -72,11 +68,11 @@ struct ContentView: View {
                 }
                 .tag(AppTab.registro)
 
-            BachecaView()
+            BachecaView(items: notices)
                 .tabItem {
                     Label(AppTab.bacheca.title, systemImage: AppTab.bacheca.symbol)
                 }
-                .badge(unreadCount)
+                .badge(notices.filter(\.isUnread).count)
                 .tag(AppTab.bacheca)
 
             ProfileView()
@@ -84,6 +80,12 @@ struct ContentView: View {
                     Label(AppTab.profilo.title, systemImage: AppTab.profilo.symbol)
                 }
                 .tag(AppTab.profilo)
+        }
+        .onChange(of: client.dashboard?.dataAggiornamento, initial: true) { _, _ in
+            notices = CommunicationDisplayItem.feed(for: client)
+        }
+        .onChange(of: client.openedNotices) { _, _ in
+            notices = CommunicationDisplayItem.feed(for: client)
         }
         .atlasTabBehavior()
         .tint(AtlasTheme.accent)

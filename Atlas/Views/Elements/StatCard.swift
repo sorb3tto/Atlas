@@ -9,7 +9,7 @@ struct StatCard: View {
     let stacked: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 38
+    @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 32
 
     var body: some View {
         Group {
@@ -25,15 +25,17 @@ struct StatCard: View {
                 }
                 .padding(.vertical, 12)
             } else {
-                VStack(spacing: 8) {
+                VStack(spacing: 5) {
                     symbol
                     number
                     caption
                 }
-                .padding(.vertical, 16)
+                .padding(.vertical, 12)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 44)
+        .padding(.horizontal, stacked ? 14 : 2)
+        .atlasCard()
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(detail)")
@@ -68,6 +70,8 @@ struct StatCard: View {
                 .foregroundStyle(.primary)
             Text(detail)
                 .font(.caption)
+                .lineLimit(stacked ? nil : 1)
+                .minimumScaleFactor(0.78)
                 .foregroundStyle(.secondary)
         }
         .multilineTextAlignment(stacked ? .leading : .center)

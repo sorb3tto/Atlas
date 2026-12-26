@@ -32,6 +32,8 @@
 		ACAB00002FB22151006D8416 /* SchoolViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACAB00002FB22150006D8416 /* SchoolViews.swift */; };
 		ACAB00012FB22151006D8416 /* SchoolAgenda.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACAB00012FB22150006D8416 /* SchoolAgenda.swift */; };
 		ACAB00022FB22151006D8416 /* MonthlyTrend.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACAB00022FB22150006D8416 /* MonthlyTrend.swift */; };
+		ACAB00032FB22151006D8416 /* VoteStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACAB00032FB22150006D8416 /* VoteStats.swift */; };
+		ACAB00042FB22151006D8416 /* GradeSimulator.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACAB00042FB22150006D8416 /* GradeSimulator.swift */; };
 		C0FFEE022FB9000000A00002 /* ArgoWebAuthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE012FB9000000A00001 /* ArgoWebAuthView.swift */; };
 /* End PBXBuildFile section */
 
@@ -62,6 +64,8 @@
 		ACAB00002FB22150006D8416 /* SchoolViews.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SchoolViews.swift; sourceTree = "<group>"; };
 		ACAB00012FB22150006D8416 /* SchoolAgenda.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SchoolAgenda.swift; sourceTree = "<group>"; };
 		ACAB00022FB22150006D8416 /* MonthlyTrend.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MonthlyTrend.swift; sourceTree = "<group>"; };
+		ACAB00032FB22150006D8416 /* VoteStats.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = VoteStats.swift; sourceTree = "<group>"; };
+		ACAB00042FB22150006D8416 /* GradeSimulator.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = GradeSimulator.swift; sourceTree = "<group>"; };
 		C0FFEE012FB9000000A00001 /* ArgoWebAuthView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ArgoWebAuthView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -143,13 +147,15 @@
 			children = (
 				1384B3752FB4AF9300C8B575 /* Elements */,
 				1317B37A2FB222AD006D8416 /* VotiView.swift */,
+				ACAB00032FB22150006D8416 /* VoteStats.swift */,
 				1317B3722FB220A7006D8416 /* LoginView.swift */,
 				1317B3762FB22162006D8416 /* ProfileView.swift */,
 				ACAB00002FB22150006D8416 /* SchoolViews.swift */,
 				1317B3782FB2217C006D8416 /* RegistroView.swift */,
-				ACAB00022FB22150006D8416 /* MonthlyTrend.swift */,
 				1384B3732FB4AF7000C8B575 /* BachecaView.swift */,
+				ACAB00022FB22150006D8416 /* MonthlyTrend.swift */,
 				ACAB00012FB22150006D8416 /* SchoolAgenda.swift */,
+				ACAB00042FB22150006D8416 /* GradeSimulator.swift */,
 				1317B3742FB22150006D8416 /* DashboardView.swift */,
 				C0FFEE012FB9000000A00001 /* ArgoWebAuthView.swift */,
 			);
@@ -248,6 +254,8 @@
 				1317B3542FB2188C006D8416 /* AtlasApp.swift in Sources */,
 				1317B3752FB22151006D8416 /* DashboardView.swift in Sources */,
 				ACAB00022FB22151006D8416 /* MonthlyTrend.swift in Sources */,
+				ACAB00032FB22151006D8416 /* VoteStats.swift in Sources */,
+				ACAB00042FB22151006D8416 /* GradeSimulator.swift in Sources */,
 				ACAB00012FB22151006D8416 /* SchoolAgenda.swift in Sources */,
 				ACAB00002FB22151006D8416 /* SchoolViews.swift in Sources */,
 				1384B37B2FB76D4100C8B575 /* AtlasDate.swift in Sources */,

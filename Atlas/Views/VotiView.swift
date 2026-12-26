@@ -16,37 +16,6 @@ func averageColor(_ avg: Double) -> Color {
     }
 }
 
-private func countedGrades(_ grades: [Voto]) -> [Voto] {
-    grades.filter { $0.faMenoMedia != "S" }
-}
-
-struct VoteStats {
-    let votes: [Voto]
-    var publishedAverage: Double? = nil
-
-    private var countedVotes: [Voto] {
-        countedGrades(votes)
-    }
-
-    var count: Int {
-        countedVotes.count
-    }
-
-    var average: Double {
-        if let publishedAverage, publishedAverage > 0 { return publishedAverage }
-        guard !countedVotes.isEmpty else { return 0 }
-        return countedVotes.reduce(into: 0) { $0 += $1.valore } / Double(countedVotes.count)
-    }
-
-    var minVote: Double {
-        countedVotes.map(\.valore).min() ?? 0
-    }
-
-    var maxVote: Double {
-        countedVotes.map(\.valore).max() ?? 0
-    }
-}
-
 struct VotiView: View {
     @EnvironmentObject var client: ArgoClient
 
@@ -226,10 +195,6 @@ struct SubjectsListView: View {
     let searchText: String
     var onRefresh: (() async -> Void)? = nil
 
-    private var stats: VoteStats {
-        VoteStats(votes: voti, publishedAverage: published?.mediaGenerale)
-    }
-
     private var subjects: [(String, [Voto])] {
         Dictionary(grouping: voti, by: \.desMateria)
             .map { ($0.key, $0.value) }
@@ -242,6 +207,7 @@ struct SubjectsListView: View {
     }
 
     var body: some View {
+        let stats = VoteStats(votes: voti, publishedAverage: published?.mediaGenerale)
         Group {
             if filteredSubjects.isEmpty {
                 if searchText.isEmpty {
@@ -281,17 +247,10 @@ struct SubjectsListView: View {
 }
 
 struct SubjectRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let materia: String
     let grades: [Voto]
     let summary: MediaMateria?
-
-    private var average: Double {
-        VoteStats(votes: grades, publishedAverage: summary?.mediaMateria).average
-    }
-
-    private var color: Color {
-        averageColor(average)
-    }
 
     private var teacher: String {
         grades.first(where: {
@@ -300,6 +259,7 @@ struct SubjectRow: View {
     }
 
     var body: some View {
+        let stats = VoteStats(votes: grades, publishedAverage: summary?.mediaMateria)
         HStack {
             VStack(alignment: .leading, spacing: 3) {
                 Text(materia)
@@ -310,10 +270,23 @@ struct SubjectRow: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Text(average.formatted(.number.precision(.fractionLength(2))))
+            if stats.count >= 3 && typeSize <= .large {
+                let recent = grades.filter { $0.faMenoMedia != "S" }.newestFirst.prefix(8).reversed()
+                Chart(Array(recent.enumerated()), id: \.offset) { index, vote in
+                    LineMark(x: .value("Ordine", index), y: .value("Voto", vote.numericGrade))
+                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                }
+                .chartYScale(domain: 0...10)
+                .chartXAxis(.hidden)
+                .chartYAxis(.hidden)
+                .frame(width: 50, height: 30)
+                .foregroundStyle(AtlasTheme.accent)
+                .accessibilityHidden(true)
+            }
+            Text(stats.averageText)
                 .font(.headline.monospacedDigit())
-                .foregroundStyle(color)
-                .accessibilityLabel("Media \(average.formatted(.number.precision(.fractionLength(2))))")
+                .foregroundStyle(stats.average.map(averageColor) ?? .secondary)
+                .accessibilityLabel(stats.average == nil ? "Media non disponibile" : "Media \(stats.averageText)")
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
@@ -333,7 +306,7 @@ struct GradeSummaryCard: View {
                 Text("Media")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
-                Text(stats.average.formatted(.number.precision(.fractionLength(2))))
+                Text(stats.averageText)
                     .font(.largeTitle.bold())
                     .monospacedDigit()
                     .contentTransition(.numericText())
@@ -351,7 +324,7 @@ struct GradeSummaryCard: View {
 
     private func bound(_ title: String, _ value: Double, _ icon: String) -> some View {
         LabeledContent {
-            Text(value.formatted(.number.precision(.fractionLength(1))))
+            Text(value.formatted(.number.precision(.fractionLength(1...2))))
                 .monospacedDigit()
                 .fontWeight(.semibold)
         } label: {
@@ -368,19 +341,12 @@ struct SubjectDetailView: View {
     let summary: MediaMateria?
     @State private var selectedVote: Voto? = nil
 
-    private var sortedVotes: [Voto] {
-        votes.sorted { lhs, rhs in
-            let left = AtlasDate.parseSchoolDate(lhs.datGiorno) ?? .distantPast
-            let right = AtlasDate.parseSchoolDate(rhs.datGiorno) ?? .distantPast
-            if left == right { return lhs.pk > rhs.pk }
-            return left > right
-        }
-    }
-
     var body: some View {
+        let sortedVotes = votes.newestFirst
+        let stats = VoteStats(votes: votes, publishedAverage: summary?.mediaMateria)
         List {
             Section("Andamento") {
-                GradeTrend(votes: sortedVotes, stats: VoteStats(votes: votes, publishedAverage: summary?.mediaMateria))
+                GradeTrend(votes: sortedVotes, stats: stats)
                 if let summary {
                     if summary.mediaScritta > 0 {
                         LabeledContent("Scritto", value: summary.mediaScritta.formatted(.number.precision(.fractionLength(2))))
@@ -390,12 +356,14 @@ struct SubjectDetailView: View {
                     }
                 }
             }
+            GradeSimulator(stats: stats)
             Section("Voti (\(votes.count))") {
                 ForEach(sortedVotes) { voto in
                     Button { selectedVote = voto } label: {
                         VotoRow(voto: voto)
                     }
                     .buttonStyle(.pressableCard)
+                    .copyMenu(voto.copyText)
                 }
             }
         }
@@ -447,16 +415,16 @@ private struct GradeTrend: View {
             }
             if !samples.isEmpty {
                 Chart {
-                    if stats.count > 0 {
-                        RuleMark(y: .value("Media", stats.average))
+                    if let average = stats.average {
+                        RuleMark(y: .value("Media", average))
                             .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
                             .foregroundStyle(.secondary)
                     }
                     ForEach(samples) { sample in
-                        LineMark(x: .value("Data", sample.date), y: .value("Voto", sample.vote.valore))
+                        LineMark(x: .value("Data", sample.date), y: .value("Voto", sample.vote.numericGrade))
                             .foregroundStyle(AtlasTheme.accent)
                             .lineStyle(StrokeStyle(lineWidth: 2.5, lineJoin: .round))
-                        PointMark(x: .value("Data", sample.date), y: .value("Voto", sample.vote.valore))
+                        PointMark(x: .value("Data", sample.date), y: .value("Voto", sample.vote.numericGrade))
                             .symbolSize(selection?.date == sample.date ? 90 : 36)
                             .foregroundStyle(AtlasTheme.accent)
                     }
@@ -497,7 +465,7 @@ struct VoteDetailView: View {
     let voto: Voto
     @Environment(\.dismiss) private var dismiss
 
-    private var gradeColor: Color { averageColor(voto.valore) }
+    private var gradeColor: Color { averageColor(voto.numericGrade) }
 
     var body: some View {
         NavigationStack {
@@ -637,10 +605,7 @@ struct VotoRow: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
             : AnyLayout(HStackLayout(spacing: 14))
         layout {
-            Text(voto.codCodice)
-                .font(.title3.bold())
-                .foregroundStyle(averageColor(voto.valore))
-                .frame(minWidth: 38)
+            GradeBadge(vote: voto)
             VStack(alignment: .leading, spacing: 3) {
                 if !voto.descrizioneProva.isEmpty {
                     Text(voto.descrizioneProva)
@@ -664,5 +629,26 @@ struct VotoRow: View {
         .padding(.vertical, 6)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+extension Voto {
+    var copyText: String {
+        "\(desMateria) · \(codCodice) · \(AtlasDate.shortDate(from: datGiorno))"
+    }
+}
+
+struct GradeBadge: View {
+    let vote: Voto
+
+    var body: some View {
+        let color = vote.faMenoMedia == "S" ? Color.secondary : averageColor(vote.numericGrade)
+        Text(vote.codCodice)
+            .font(.title3.bold().monospacedDigit())
+            .foregroundStyle(color)
+            .padding(.horizontal, 6)
+            .frame(minWidth: 46, minHeight: 46)
+            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+            .accessibilityLabel("Voto \(vote.codCodice)")
     }
 }

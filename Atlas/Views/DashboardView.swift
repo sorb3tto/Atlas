@@ -1,5 +1,5 @@
 //
-//  MainTabView.swift
+//  DashboardView.swift
 //  Atlas
 //
 //  Created by Francesco on 10/05/26.
@@ -11,6 +11,16 @@ struct DashboardView: View {
     @EnvironmentObject var client: ArgoClient
     @Binding var selectedTab: AppTab
 
+    let notices: [CommunicationDisplayItem]
+    @AppStorage("home.showGrades") private var showGrades = true
+    @AppStorage("home.showNotices") private var showNotices = true
+    @AppStorage("home.showAgenda") private var showWeek = true
+
+    private var featuredNotices: [CommunicationDisplayItem] {
+        let unread = notices.lazy.filter(\.isUnread).prefix(2)
+        return Array(unread) + Array(notices.lazy.filter { !$0.isUnread }.prefix(2 - unread.count))
+    }
+
     @State private var isRefreshing = false
     @State private var showAgenda = false
     @State private var agendaStart: Date?
@@ -18,25 +28,31 @@ struct DashboardView: View {
     @State private var latestGrade: Voto?
     @State private var today = Calendar.current.startOfDay(for: Date())
     @State private var agenda = SchoolAgenda(entries: [], reminders: [])
-    @State private var selectedCommunication: BachecaItem?
+    @State private var selectedCommunication: CommunicationDisplayItem?
     @State private var errorMessage: String?
     @State private var refreshSuccessCount = 0
 
     var body: some View {
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today) ?? today
-        let tomorrowCount = agenda.days[tomorrow]?.filter { !$0.isReminder }.count ?? 0
+        let tomorrowCount = agenda.remainingHomework(on: tomorrow, completed: client.completedHomework)
 
         NavigationStack {
             ZStack {
                 AtlasBackground()
 
                 ScrollView {
-                    LazyVStack(spacing: 22) {
+                    LazyVStack(spacing: 16) {
                         if client.dashboard != nil, let profile = client.profile {
-                            StudentGreeting(profile: profile) { selectedTab = .profilo }
+                            StudentGreeting(name: profile.alunno.nome, fullName: profile.alunno.nominativo) { selectedTab = .profilo }
                         }
 
                         if let db = client.dashboard {
+                            if client.showingSavedData {
+                                Label("Dati salvati · \(db.dataAggiornamento.formatted(date: .abbreviated, time: .shortened))", systemImage: "icloud.slash")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                             StatsRow(
                                 dashboard: db,
                                 tomorrowHomeworkCount: tomorrowCount,
@@ -48,57 +64,51 @@ struct DashboardView: View {
                                 onEventsTap: { showAttendance = true }
                             )
 
-                            AgendaWeek(agenda: agenda, today: today) { date in
-                                agendaStart = date
-                                showAgenda = true
+                            if showWeek {
+                                AgendaWeek(agenda: agenda, today: today) { date in
+                                    agendaStart = date
+                                    showAgenda = true
+                                }
                             }
 
-                            PreviewSection(
-                                title: "Ultimi voti",
-                                items: Array(db.voti.sorted { $0.datGiorno > $1.datGiorno }.prefix(3)),
-                                id: \.pk,
-                                action: { selectedTab = .voti }
-                            ) { vote in
-                                Button { latestGrade = vote } label: {
-                                    HStack(spacing: 14) {
-                                        Text(vote.codCodice)
-                                            .font(.title2.bold())
-                                            .foregroundStyle(averageColor(vote.valore))
-                                            .frame(minWidth: 42)
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text(vote.desMateria).font(.headline)
-                                            Text(AtlasDate.shortDate(from: vote.datGiorno))
-                                                .font(.subheadline).foregroundStyle(.secondary)
+                            if showGrades {
+                                PreviewSection(
+                                    title: "Ultimi voti",
+                                    change: MonthlyChange(values: db.mediaPerMese ?? [:], date: today),
+                                    items: Array(db.voti.newestFirst.prefix(3)),
+                                    id: \.pk,
+                                    action: { selectedTab = .voti }
+                                ) { vote in
+                                    Button { latestGrade = vote } label: {
+                                        HStack(spacing: 14) {
+                                            GradeBadge(vote: vote)
+                                            VStack(alignment: .leading, spacing: 4) {
+                                                Text(vote.desMateria).font(.headline)
+                                                Text(AtlasDate.shortDate(from: vote.datGiorno))
+                                                    .font(.subheadline).foregroundStyle(.secondary)
+                                            }
+                                            Spacer()
+                                            Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
                                         }
-                                        Spacer()
-                                        Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
+                                        .padding(.vertical, 8)
+                                        .contentShape(Rectangle())
                                     }
-                                    .padding(.vertical, 8)
-                                    .contentShape(Rectangle())
+                                    .buttonStyle(.pressableCard)
+                                    .copyMenu(vote.copyText)
                                 }
-                                .buttonStyle(.pressableCard)
                             }
 
-                            PreviewSection(
-                                title: "Bacheca",
-                                items: Array(db.bacheca.sorted { $0.data > $1.data }.prefix(2)),
-                                id: \.pk,
-                                action: { selectedTab = .bacheca }
-                            ) { item in
-                                Button {
-                                    selectedCommunication = item
-                                } label: {
-                                    CommunicationCard(
-                                        title: item.autore.isEmpty ? "Comunicazione" : item.autore,
-                                        subtitle: item.categoria.isEmpty ? "Bacheca scuola" : item.categoria,
-                                        message: item.messaggio,
-                                        rawDate: item.data,
-                                        unread: !item.isPresaVisione && !client.openedNotices.contains("bacheca-\(item.pk)"),
-                                        accentColor: AtlasTheme.accent,
-                                        attachmentCount: item.listaAllegati.count
-                                    )
+                            if showNotices {
+                                PreviewSection(
+                                    title: "Bacheca",
+                                    items: featuredNotices,
+                                    id: \.id,
+                                    action: { selectedTab = .bacheca }
+                                ) { item in
+                                    Button { selectedCommunication = item } label: { item.card }
+                                        .buttonStyle(.pressableCard)
+                                        .copyMenu(item.message.isEmpty ? item.title : item.message)
                                 }
-                                .buttonStyle(.pressableCard)
                             }
 
                             Text("Aggiornato \(db.dataAggiornamento.formatted(date: .abbreviated, time: .shortened))")
@@ -126,6 +136,18 @@ struct DashboardView: View {
             .navigationTitle("Oggi")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        Section("Mostra nella Home") {
+                            Toggle("La tua settimana", isOn: $showWeek)
+                            Toggle("Ultimi voti", isOn: $showGrades)
+                            Toggle("Bacheca", isOn: $showNotices)
+                        }
+                    } label: {
+                        Image(systemName: "slider.horizontal.3")
+                    }
+                    .accessibilityLabel("Personalizza Home")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         Task { await refresh() }
@@ -161,18 +183,7 @@ struct DashboardView: View {
                     .presentationDragIndicator(.visible)
             }
             .sheet(item: $selectedCommunication) { item in
-                CommunicationDetailView(
-                    title: item.autore.isEmpty ? "Comunicazione" : item.autore,
-                    subtitle: item.categoria.isEmpty ? "Bacheca scuola" : item.categoria,
-                    dateText: AtlasDate.shortDate(from: item.data),
-                    message: item.messaggio,
-                    attachments: item.listaAllegati.map(NoticeAttachment.school),
-                    schoolNotice: item
-                )
-                .onAppear { client.openedNotices.insert("bacheca-\(item.pk)") }
-                .environmentObject(client)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                item.detail(using: client)
             }
         }
     }
@@ -180,9 +191,25 @@ struct DashboardView: View {
     @ViewBuilder
     private var emptyDashboard: some View {
         if isRefreshing || client.isLoading {
-            ProgressView("Caricamento in corso…")
-                .padding(20)
-                .atlasCard()
+            VStack(spacing: 18) {
+                ProgressView("Caricamento in corso…")
+                HStack(spacing: 8) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        VStack(spacing: 10) {
+                            Circle().frame(width: 32, height: 32)
+                            Capsule().frame(width: 52, height: 18)
+                            Capsule().frame(width: 70, height: 10)
+                        }
+                        .foregroundStyle(.quaternary)
+                        .padding(.vertical, 18)
+                        .frame(maxWidth: .infinity)
+                        .atlasCard()
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 20)
+            .frame(maxWidth: 720)
         } else {
             ContentUnavailableView {
                 Label("Dati non disponibili", systemImage: "wifi.exclamationmark")
@@ -215,6 +242,7 @@ struct DashboardView: View {
 
 struct PreviewSection<Item, ID: Hashable, Content: View>: View {
     let title: String
+    var change: MonthlyChange? = nil
     let items: [Item]
     let id: KeyPath<Item, ID>
     let action: () -> Void
@@ -223,19 +251,15 @@ struct PreviewSection<Item, ID: Hashable, Content: View>: View {
     var body: some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                Button(action: action) {
-                    HStack(spacing: 6) {
-                        Text(title)
-                            .font(.title2.bold())
-                        Image(systemName: "chevron.right")
-                            .font(.headline)
-                            .foregroundStyle(.tertiary)
-                    }
-                    .frame(minHeight: 44)
+                SectionLink(title: title, action: action)
+                if let change {
+                    let months = MonthlyTrend.labels
+                    let delta = change.difference.formatted(.number.sign(strategy: .always(includingZero: false)).precision(.fractionLength(2)))
+                    Text("Media mensile · \(months[change.current - 1]) \(delta) rispetto a \(months[change.previous - 1])")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.bottom, 6)
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityHint("Mostra tutto")
                 AtlasRowGroup(items: items, id: id, content: content)
             }
         }
@@ -243,7 +267,8 @@ struct PreviewSection<Item, ID: Hashable, Content: View>: View {
 }
 
 struct StudentGreeting: View {
-    let profile: Profilo
+    let name: String
+    let fullName: String
     let openProfile: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -276,18 +301,19 @@ struct StudentGreeting: View {
                 Text(todayText)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
-                Text("\(greeting), \(profile.alunno.nominativo)")
+                Text("\(greeting), \(name.isEmpty ? fullName : name)")
                     .font(.title.bold())
                     .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
             if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             Button(action: openProfile) {
-                StudentMonogram(name: profile.alunno.nominativo, interactive: true)
+                StudentMonogram(name: fullName, interactive: true)
             }
             .buttonStyle(.pressableCard)
             .accessibilityLabel("Apri profilo")
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -305,55 +331,41 @@ struct StatsRow: View {
             if typeSize >= .xLarge {
                 metrics(stacked: true)
             } else {
-                ViewThatFits(in: .horizontal) {
-                    metrics(stacked: false)
-                    metrics(stacked: true)
-                }
+                metrics(stacked: false)
             }
         }
         .buttonStyle(PressableCardStyle(scale: 0.96))
-        .atlasGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
     private func metrics(stacked: Bool) -> some View {
         let layout = stacked
-            ? AnyLayout(VStackLayout(spacing: 0))
-            : AnyLayout(HStackLayout(spacing: 0))
+            ? AnyLayout(VStackLayout(spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
         return layout {
             Button(action: onAverageTap) {
                 StatCard(
                     title: "Media", detail: "Generale",
-                    value: dashboard.mediaGenerale.formatted(.number.precision(.fractionLength(2))),
+                    value: VoteStats(votes: dashboard.voti, publishedAverage: dashboard.mediaGenerale).averageText,
                     icon: "chart.bar.fill", tint: .blue, stacked: stacked
                 )
             }
             .accessibilityHint("Mostra i voti")
-            separator(stacked: stacked)
             Button(action: onHomeworkTap) {
                 StatCard(
-                    title: "Compiti", detail: "Per domani",
+                    title: "Da fare", detail: "Per domani",
                     value: "\(tomorrowHomeworkCount)",
                     icon: "backpack.fill", tint: .orange, stacked: stacked
                 )
             }
             .accessibilityHint("Apri l’agenda")
-            separator(stacked: stacked)
             Button(action: onEventsTap) {
                 StatCard(
-                    title: "Eventi", detail: "Appello",
-                    value: "\(dashboard.appello.count)",
-                    icon: "calendar", tint: .purple, stacked: stacked
+                    title: "Appello", detail: "Da giustificare",
+                    value: "\(dashboard.appello.filter(\.needsJustification).count)",
+                    icon: "calendar.badge.clock", tint: .purple, stacked: stacked
                 )
             }
             .accessibilityHint("Mostra le presenze")
         }
-        .padding(.horizontal, stacked ? 16 : 8)
-        .padding(.vertical, stacked ? 4 : 0)
-    }
-
-    private func separator(stacked: Bool) -> some View {
-        Divider()
-            .frame(height: stacked ? nil : 64)
-            .accessibilityHidden(true)
     }
 }
