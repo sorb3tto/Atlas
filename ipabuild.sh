@@ -1,42 +1,31 @@
 #!/bin/bash
-
-set -e
+set -euo pipefail
 
 cd "$(dirname "$0")"
+build_dir="$PWD/build"
+mkdir -p "$build_dir"
 
-WORKING_LOCATION="$(pwd)"
-APPLICATION_NAME=Atlas
-
-if [ ! -d "build" ]; then
-    mkdir build
+if [[ -z "${DEVELOPER_DIR:-}" && "$(xcode-select -p)" == /Library/Developer/CommandLineTools ]]; then
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 
-cd build
+xcodebuild -project Atlas.xcodeproj \
+-scheme Atlas \
+-configuration Release \
+-destination 'generic/platform=iOS' \
+-derivedDataPath "$build_dir/DerivedDataApp" \
+CODE_SIGNING_ALLOWED=NO \
+clean build
 
-xcodebuild -project "$WORKING_LOCATION/$APPLICATION_NAME.xcodeproj" \
-    -scheme "$APPLICATION_NAME" \
-    -configuration Release \
-    -derivedDataPath "$WORKING_LOCATION/build/DerivedDataApp" \
-    -destination 'generic/platform=iOS' \
-    clean build \
-    CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGN_ENTITLEMENTS="" CODE_SIGNING_ALLOWED="NO"
-
-DD_APP_PATH="$WORKING_LOCATION/build/DerivedDataApp/Build/Products/Release-iphoneos/$APPLICATION_NAME.app"
-TARGET_APP="$WORKING_LOCATION/build/$APPLICATION_NAME.app"
-cp -r "$DD_APP_PATH" "$TARGET_APP"
-
-codesign --remove "$TARGET_APP"
-if [ -e "$TARGET_APP/_CodeSignature" ]; then
-    rm -rf "$TARGET_APP/_CodeSignature"
-fi
-if [ -e "$TARGET_APP/embedded.mobileprovision" ]; then
-    rm -rf "$TARGET_APP/embedded.mobileprovision"
-fi
-
-
-mkdir Payload
-cp -r Atlas.app Payload/Atlas.app
-strip Payload/Atlas.app/Atlas
-zip -vr Atlas.ipa Payload
-rm -rf Atlas.app
-rm -rf Payload
+stage="$(mktemp -d "$build_dir/ipa.XXXXXX")"
+trap 'rm -rf "$stage"' EXIT
+app="$build_dir/DerivedDataApp/Build/Products/Release-iphoneos/Atlas.app"
+mkdir "$stage/Payload"
+ditto "$app" "$stage/Payload/Atlas.app"
+(
+cd "$stage"
+zip -qry Atlas.ipa Payload
+unzip -tq Atlas.ipa
+unzip -Z1 Atlas.ipa Payload/Atlas.app/Atlas Payload/Atlas.app/Info.plist
+)
+mv -f "$stage/Atlas.ipa" "$build_dir/Atlas.ipa"
