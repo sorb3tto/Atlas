@@ -14,7 +14,7 @@
 
 Nato come capolavoro per l'anno scolastico 2025/2026, Atlas è un client non ufficiale di Argo didUp che permette di visualizzare i propri dati in uno spazio dedicato allo studente.
 
-Questa versione include fix aggiuntivi.
+Questa versione include fix aggiuntivi per far funzionare l'app con la nuova API di portaleargo, con una UI completamente diversa e migliore.
 
 ## Legal
 
